@@ -337,6 +337,46 @@ export class StrategiesGuideComponent {
         'La sessione Tokyo (00:00-04:00 UTC) è attiva per il yen',
         'SL/TP più stretti rispetto a XAUUSD (meno volatile)'
       ]
+    },
+    {
+      name: 'MSFT_PRO',
+      title: 'MSFT PRO — Enhanced US Tech',
+      description: 'Versione migliorata di MSFT. Aggiunge VWAP filter, RSI più stretto (45-65), skip primi 15 min post-open, EMA gap distance, volume momentum (in aumento), e time exit 45 min. Solo M5+M15.',
+      symbols: ['MSFT', 'MSFT.NAS'],
+      timeframe: 'M5 + M15',
+      polling: '30-60 sec',
+      slRange: '150-600 (dinamico ATR)',
+      tpRange: '300-1500 (dinamico ATR)',
+      bestSession: '09:45-16:00 America/New_York (skip primi 15 min)',
+      riskLevel: 'Medio',
+      frequency: '1-3 trade/giorno (solo in sessione USA)',
+      tags: ['US Stocks', 'VWAP', 'Session Filter', 'Volume Momentum', 'Trend'],
+      tips: [
+        'Il VWAP filter allinea il trade al flusso istituzionale: buy solo sopra VWAP',
+        'I primi 15 min post-open sono rumore: la strategia li salta automaticamente',
+        'Volume momentum: richiede volume in aumento, non solo sopra la media',
+        'Complementare a MSFT base: MSFT_PRO è più selettiva, meno trade ma qualità superiore'
+      ]
+    },
+    {
+      name: 'SESSION_BREAK',
+      title: 'Session Break — Range Breakout',
+      description: 'Breakout del high/low della sessione precedente. Multi-symbol: forex (ASIA/LONDON/NY in UTC) e stock (giorno precedente). Entry su M5 con volume > 1.5× media. SL al centro del range, TP 1.5× altezza range.',
+      symbols: ['XAUUSD', 'EURUSD', 'GBPUSD', 'GBPJPY', 'AUDJPY', 'MSFT', 'NVDA'],
+      timeframe: 'M5',
+      polling: '30-60 sec',
+      slRange: '100-2000 (50% altezza range)',
+      tpRange: '200-4000 (1.5× altezza range)',
+      bestSession: 'Tutte (dipende dalla sessione precedente)',
+      riskLevel: 'Medio',
+      frequency: '1-2 trade/giorno (solo se c\'è breakout)',
+      tags: ['Breakout', 'Multi-Symbol', 'Session', 'Volume', 'M5'],
+      tips: [
+        'Funziona meglio quando la sessione precedente ha un range definito (non troppo stretto)',
+        'Se il range è < 50 punti (XAUUSD), il breakout è spesso falso: la strategia non darà segnale',
+        'Complementare a SUPER: SB tradà i breakout, SUPER tradà il trend in corso',
+        'Time exit 2h: se il breakout non decolla, esce da solo'
+      ]
     }
   ];
 

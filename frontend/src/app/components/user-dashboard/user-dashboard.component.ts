@@ -79,8 +79,10 @@ export class UserDashboardComponent implements OnInit {
   { value: 'GBPJPY', label: 'GBPJPY Super' },
   { value: 'AUDJPY', label: 'AUDJPY Super' },
   { value: 'MSFT', label: 'MSFT M15' },
+  { value: 'MSFT_PRO', label: 'MSFT PRO' },
   { value: 'NVDA', label: 'NVDA M15' },
   { value: 'SCALPER_M1', label: 'EURUSD Scalper M1' },
+  { value: 'SESSION_BREAK', label: 'Session Break' },
   ];
 
   availableSessions = [

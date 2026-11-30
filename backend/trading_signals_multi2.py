@@ -2490,6 +2490,158 @@ class SuperXauAdaptiveStrategy(SignalStrategy):
         return "(" + " ".join(parts) + ")"
 
 
+class SessionBreakStrategy(SignalStrategy):
+    """SESSION_BREAK: breakout del high/low della sessione precedente.
+    Multi-symbol (XAUUSD, EURUSD, GBPUSD, GBPJPY, AUDJPY, MSFT, NVDA).
+    - Sessioni forex: ASIA 00-07 UTC, LONDON 07-13 UTC, NY 13-21 UTC
+    - Sessioni stock: precedente giorno (9:30-16:00 ET)
+    - Entry: M5 chiude oltre il livello + volume > 1.5× media
+    - SL: centro del range precedente
+    - TP: 1.5× altezza range
+    """
+    name = "SESSION_BREAK"
+    requires_m1 = False
+    requires_m5 = True
+    requires_m15 = False
+
+    # Sessioni in UTC (ore)
+    SESSIONS = {
+        "ASIA": (0, 7),
+        "LONDON": (7, 13),
+        "NY": (13, 21),
+    }
+
+    def _get_current_and_prev_session(self, now_utc):
+        """Ritorna (current_session_name, prev_session_start, prev_session_end) in UTC."""
+        h = now_utc.hour
+        for name, (start, end) in self.SESSIONS.items():
+            if start <= h < end:
+                # Sessione precedente
+                sessions_list = list(self.SESSIONS.items())
+                idx = sessions_list.index((name, (start, end)))
+                prev_name, (prev_start, prev_end) = sessions_list[idx - 1]
+                return name, prev_start, prev_end
+        return None, None, None
+
+    def _is_stock_symbol(self, symbol):
+        return symbol in ("MSFT", "MSFT.NAS", "NVDA", "NVDA.NAS")
+
+    def compute_indicators(self, df_m1, df_m5, df_m15, df_h1=None):
+        df = df_m5
+        now_utc = datetime.now(ZoneInfo("UTC"))
+
+        prev_high = None
+        prev_low = None
+        session_name = None
+
+        if self._is_stock_symbol("XAUUSD"):
+            # Placeholder — verrà sovrascritto dal symbol reale via ind
+            pass
+
+        # Per stock: sessione precedente = giorno precedente 9:30-16:00 ET
+        # Per forex: sessione precedente basata su ASIA/LONDON/NY
+        if hasattr(self, "_current_symbol") and self._is_stock_symbol(self._current_symbol):
+            # Stock: prendi il range del giorno precedente
+            if len(df) > 78:  # 78 candele M5 = 6.5h
+                prev_day = df.iloc[-156:-78]  # giorno precedente approssimato
+                if len(prev_day) > 0:
+                    prev_high = prev_day["high"].max()
+                    prev_low = prev_day["low"].min()
+                    session_name = "PREV_DAY"
+        else:
+            # Forex: sessione precedente
+            cur_name, prev_start, prev_end = self._get_current_and_prev_session(now_utc)
+            if cur_name and prev_start is not None:
+                session_name = cur_name
+                # Filtra le candele M5 nella finestra della sessione precedente
+                # La sessione precedente è oggi (se start > 0) o ieri (se wrap)
+                df_time = pd.to_datetime(df["time"], unit="s")
+                today = now_utc.replace(minute=0, second=0, microsecond=0)
+                prev_start_dt = today.replace(hour=prev_start)
+                prev_end_dt = today.replace(hour=prev_end)
+                if prev_end <= prev_start:
+                    prev_end_dt = prev_end_dt + timedelta(days=1)
+                mask = (df_time >= prev_start_dt) & (df_time < prev_end_dt)
+                session_df = df[mask]
+                if len(session_df) > 0:
+                    prev_high = session_df["high"].max()
+                    prev_low = session_df["low"].min()
+
+        # Volume
+        volume_avg = df["tick_volume"].rolling(20).mean().iloc[-1]
+        volume_now = df["tick_volume"].iloc[-1]
+        volume_ok = volume_now > volume_avg * 1.5 if volume_avg > 0 else False
+
+        # ATR M5 per SL/TP
+        prev_close = df["close"].shift(1)
+        tr = df.apply(lambda r: max(
+            r["high"] - r["low"],
+            abs(r["high"] - prev_close[r.name]) if pd.notna(prev_close[r.name]) else r["high"] - r["low"],
+            abs(r["low"] - prev_close[r.name]) if pd.notna(prev_close[r.name]) else r["high"] - r["low"],
+        ), axis=1)
+        atr_m5 = tr.rolling(14).mean().iloc[-1]
+
+        price = df["close"].iloc[-1]
+        range_height = (prev_high - prev_low) if (prev_high and prev_low) else 0
+        range_mid = (prev_high + prev_low) / 2 if (prev_high and prev_low) else 0
+
+        return Indicators(
+            price=price,
+            prev_high=prev_high,
+            prev_low=prev_low,
+            range_height=range_height,
+            range_mid=range_mid,
+            session_name=session_name,
+            volume_ok=volume_ok,
+            atr_m5=atr_m5,
+        )
+
+    def buy_condition(self, ind: Indicators) -> bool:
+        if ind.prev_high is None or ind.prev_low is None:
+            return False
+        return (
+            ind.price > ind.prev_high
+            and ind.volume_ok
+            and ind.range_height > 0
+        )
+
+    def sell_condition(self, ind: Indicators) -> bool:
+        if ind.prev_high is None or ind.prev_low is None:
+            return False
+        return (
+            ind.price < ind.prev_low
+            and ind.volume_ok
+            and ind.range_height > 0
+        )
+
+    def get_dynamic_sl_tp(self, ind: Indicators):
+        if ind.range_height <= 0:
+            return None, None
+        sl_pts = int(ind.range_height * 0.5 * 100)
+        tp_pts = int(ind.range_height * 1.5 * 100)
+        sl_pts = max(100, min(sl_pts, 2000))
+        tp_pts = max(sl_pts + 100, min(tp_pts, 4000))
+        return sl_pts, tp_pts
+
+    def on_hold_action(self, ind, has_buy, has_sell, prev_signal):
+        # Time exit: 2h max (i breakout dovrebbero essere veloci)
+        if (has_buy or has_sell) and getattr(ind, "position_age_seconds", 0) > 7200:
+            return "close_buy" if has_buy else "close_sell"
+        return None
+
+    def get_log_details(self, ind: Indicators) -> str:
+        ph = f"{ind.prev_high:.2f}" if ind.prev_high else "N/A"
+        pl = f"{ind.prev_low:.2f}" if ind.prev_low else "N/A"
+        sess = ind.session_name or "?"
+        return f"(SESS:{sess} H:{ph} L:{pl} Range:{ind.range_height:.2f} VOL:{'✓' if ind.volume_ok else '✗'})"
+
+    def reverse_on_buy(self, has_sell: bool) -> bool:
+        return False
+
+    def reverse_on_sell(self, has_buy: bool) -> bool:
+        return False
+
+
 STRATEGIES = {
     "BASE_NOHOLD": NoReverseStrategy(),
     "EURUSD_NOHOLD": EurUsdStrategy(),
@@ -2508,6 +2660,7 @@ STRATEGIES = {
     "AUDJPY": AudJpyStrategy(),
     "SCALPER_M1": ScalperM1Strategy(),
     "LONDON_BREAKOUT": LondonBreakoutStrategy(),
+    "SESSION_BREAK": SessionBreakStrategy(),
 }
 
 DEFAULT_STRATEGY = NoReverseStrategy(close_on_hold=True)
