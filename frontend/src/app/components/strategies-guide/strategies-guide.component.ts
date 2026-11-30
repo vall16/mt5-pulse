@@ -397,6 +397,26 @@ export class StrategiesGuideComponent {
         'Time exit adattivo: 1h TREND, 30min RANGE, 2h TRANSITION',
         'Ideale come strategia "default" se non vuoi pensare a quale usare'
       ]
+    },
+    {
+      name: 'AUTO_VOTE',
+      title: 'AUTO VOTE — Confluence Voting',
+      description: '3 strategie votano indipendentemente: TREND (EMA9>EMA21 + HMA slope + trend M15), BREAKOUT (prezzo oltre prev session high/low + volume), MEAN REVERSION (prezzo oltre VWAP 1.5×ATR + RSI estremo). Trade solo se 2+ votano stessa direzione. Alta selettività: meno trade ma con maggiore confidence.',
+      symbols: ['XAUUSD', 'EURUSD', 'GBPUSD', 'GBPJPY', 'AUDJPY', 'MSFT', 'NVDA'],
+      timeframe: 'M5 + M15',
+      polling: '30-60 sec',
+      slRange: '150-2000 (2× ATR)',
+      tpRange: '300-4000 (3× ATR)',
+      bestSession: 'Tutte (confluence)',
+      riskLevel: 'Medio',
+      frequency: '1-2 trade/giorno (solo con confluence)',
+      tags: ['Meta', 'Confluence', 'Voting', 'Multi-Symbol', 'Ensemble'],
+      tips: [
+        'Più selettiva di AUTO: richiede accordo tra 2+ strategie prima di entrare',
+        'I log mostrano quali strategie hanno votato (T↑ T↓ B↑ B↓ M↑ M↓)',
+        'SL/TP più ampi (2×/3× ATR) perché la confluence dà più confidence',
+        'Time exit 1h: se il trade non decolla in 1h, esce da solo'
+      ]
     }
   ];
 

@@ -2828,6 +2828,151 @@ class AutoStrategy(SignalStrategy):
         return False
 
 
+class AutoVoteStrategy(SignalStrategy):
+    """AUTO_VOTE: confluence voting — richiede 2+ strategie concordi.
+    Votanti:
+      1. TREND: EMA9>EMA21 M5 + HMA slope + trend M15 (logica SUPER semplificata)
+      2. BREAKOUT: prezzo oltre prev session high/low + volume
+      3. MEAN_REV: prezzo oltre VWAP di 1.5×ATR + RSI estremo
+    Se 2+ votano BUY → BUY. Se 2+ votano SELL → SELL. Altrimenti HOLD.
+    """
+    name = "AUTO_VOTE"
+    requires_m1 = False
+    requires_m5 = True
+    requires_m15 = True
+
+    def compute_indicators(self, df_m1, df_m5, df_m15, df_h1=None):
+        df = df_m5
+
+        # ── Voto 1: TREND (logica SUPER semplificata) ──
+        ema9 = compute_ema(df, 9).iloc[-1]
+        ema21 = compute_ema(df, 21).iloc[-1]
+        hma_series = compute_hma(df)
+        hma_slope = hma_series.iloc[-1] - hma_series.iloc[-4]
+        ema50_m15 = compute_ema(df_m15, 50).iloc[-1]
+        price_m15 = df_m15["close"].iloc[-1]
+        trend_m15_up = price_m15 > ema50_m15
+        trend_m15_down = price_m15 < ema50_m15
+
+        # ── Voto 2: BREAKOUT (prev session high/low) ──
+        now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+        sessions = [("ASIA", 0, 7), ("LONDON", 7, 13), ("NY", 13, 21)]
+        prev_high, prev_low = None, None
+        h = now_utc.hour
+        for i, (name, start, end) in enumerate(sessions):
+            if start <= h < end:
+                prev_start, prev_end = sessions[i - 1][1], sessions[i - 1][2]
+                today = now_utc.replace(minute=0, second=0, microsecond=0)
+                prev_start_dt = today.replace(hour=prev_start)
+                prev_end_dt = today.replace(hour=prev_end)
+                df_time = df["time"]
+                mask = (df_time >= prev_start_dt) & (df_time < prev_end_dt)
+                sess_df = df[mask]
+                if len(sess_df) > 0:
+                    prev_high = sess_df["high"].max()
+                    prev_low = sess_df["low"].min()
+                break
+
+        # ── Voto 3: MEAN REVERSION (VWAP + RSI estremo) ──
+        df_vwap = df.iloc[-min(78, len(df)):]
+        tp = (df_vwap["high"] + df_vwap["low"] + df_vwap["close"]) / 3
+        vol = df_vwap["tick_volume"]
+        vwap = (tp * vol).sum() / vol.sum() if vol.sum() > 0 else df["close"].iloc[-1]
+        rsi = compute_rsi(df, 14).iloc[-1]
+
+        # ATR M5
+        prev_close = df["close"].shift(1)
+        tr = df.apply(lambda r: max(
+            r["high"] - r["low"],
+            abs(r["high"] - prev_close[r.name]) if pd.notna(prev_close[r.name]) else r["high"] - r["low"],
+            abs(r["low"] - prev_close[r.name]) if pd.notna(prev_close[r.name]) else r["high"] - r["low"],
+        ), axis=1)
+        atr = tr.rolling(14).mean().iloc[-1]
+
+        # Volume
+        volume_avg = df["tick_volume"].rolling(20).mean().iloc[-1]
+        volume_now = df["tick_volume"].iloc[-1]
+        volume_ok = volume_now > volume_avg * 1.3 if volume_avg > 0 else False
+
+        price = df["close"].iloc[-1]
+
+        # ── Calcolo voti ──
+        # Voto TREND: BUY se EMA9>EMA21 + HMA up + trend M15 up
+        trend_buy = ema9 > ema21 and hma_slope > 0 and trend_m15_up
+        trend_sell = ema9 < ema21 and hma_slope < 0 and trend_m15_down
+
+        # Voto BREAKOUT: BUY se price > prev_high + volume, SELL se price < prev_low + volume
+        breakout_buy = prev_high is not None and price > prev_high and volume_ok
+        breakout_sell = prev_low is not None and price < prev_low and volume_ok
+
+        # Voto MEAN_REV: BUY se price < VWAP - 1.5×ATR + RSI < 35, SELL se price > VWAP + 1.5×ATR + RSI > 65
+        mr_buy = price < (vwap - atr * 1.5) and rsi < 35
+        mr_sell = price > (vwap + atr * 1.5) and rsi > 65
+
+        # Conteggio voti
+        buy_votes = sum([trend_buy, breakout_buy, mr_buy])
+        sell_votes = sum([trend_sell, breakout_sell, mr_sell])
+
+        return Indicators(
+            price=price,
+            atr=atr,
+            vwap=vwap,
+            rsi=rsi,
+            buy_votes=buy_votes,
+            sell_votes=sell_votes,
+            trend_buy=trend_buy,
+            trend_sell=trend_sell,
+            breakout_buy=breakout_buy,
+            breakout_sell=breakout_sell,
+            mr_buy=mr_buy,
+            mr_sell=mr_sell,
+            volume_ok=volume_ok,
+            prev_high=prev_high,
+            prev_low=prev_low,
+        )
+
+    def buy_condition(self, ind: Indicators) -> bool:
+        return ind.buy_votes >= 2
+
+    def sell_condition(self, ind: Indicators) -> bool:
+        return ind.sell_votes >= 2
+
+    def get_dynamic_sl_tp(self, ind: Indicators):
+        atr = ind.atr
+        if atr <= 0:
+            return 150, 300
+        # Confluence = più confidence → SL leggermente più ampio per dare spazio
+        sl = max(150, int(atr * 2.0 * 100))
+        tp = max(sl + 100, int(atr * 3.0 * 100))
+        sl = min(sl, 2000)
+        tp = min(tp, 4000)
+        return sl, tp
+
+    def on_hold_action(self, ind, has_buy, has_sell, prev_signal):
+        # Time exit: 1h (confluence trade dovrebbero essere direzionali)
+        if (has_buy or has_sell) and getattr(ind, "position_age_seconds", 0) > 3600:
+            return "close_buy" if has_buy else "close_sell"
+        return None
+
+    def get_log_details(self, ind: Indicators) -> str:
+        votes = []
+        if ind.trend_buy: votes.append("T↑")
+        if ind.trend_sell: votes.append("T↓")
+        if ind.breakout_buy: votes.append("B↑")
+        if ind.breakout_sell: votes.append("B↓")
+        if ind.mr_buy: votes.append("M↑")
+        if ind.mr_sell: votes.append("M↓")
+        vote_str = " ".join(votes) if votes else "none"
+        return (f"(VOTI:{vote_str} B:{ind.buy_votes} S:{ind.sell_votes} "
+                f"RSI:{ind.rsi:.1f} ATR:{ind.atr:.2f})")
+
+    def reverse_on_buy(self, has_sell: bool) -> bool:
+        return False
+
+    def reverse_on_sell(self, has_buy: bool) -> bool:
+        return False
+
+
 STRATEGIES = {
     "BASE_NOHOLD": NoReverseStrategy(),
     "EURUSD_NOHOLD": EurUsdStrategy(),
@@ -2848,6 +2993,7 @@ STRATEGIES = {
     "LONDON_BREAKOUT": LondonBreakoutStrategy(),
     "SESSION_BREAK": SessionBreakStrategy(),
     "AUTO": AutoStrategy(),
+    "AUTO_VOTE": AutoVoteStrategy(),
 }
 
 DEFAULT_STRATEGY = NoReverseStrategy(close_on_hold=True)

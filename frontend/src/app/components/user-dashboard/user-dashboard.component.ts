@@ -84,6 +84,7 @@ export class UserDashboardComponent implements OnInit {
   { value: 'SCALPER_M1', label: 'EURUSD Scalper M1' },
   { value: 'SESSION_BREAK', label: 'Session Break' },
   { value: 'AUTO', label: 'AUTO (Regime Router)' },
+  { value: 'AUTO_VOTE', label: 'AUTO VOTE (Confluence)' },
   ];
 
   availableSessions = [

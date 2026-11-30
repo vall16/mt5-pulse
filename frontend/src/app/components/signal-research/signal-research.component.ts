@@ -71,6 +71,7 @@ export class SignalResearchComponent implements OnInit {
     'LONDON_BREAKOUT': 'M5',
     'SESSION_BREAK': 'M5',
     'AUTO': 'M1+M5+M15',
+    'AUTO_VOTE': 'M5+M15',
   };
 
   strategyDefaults: { [key: string]: { sl_min: number; sl_max: number; sl_step: number; tp_min: number; tp_max: number; tp_step: number } } = {
@@ -93,6 +94,7 @@ export class SignalResearchComponent implements OnInit {
     'LONDON_BREAKOUT': { sl_min: 200, sl_max: 800, sl_step: 50, tp_min: 300, tp_max: 1500, tp_step: 100 },
     'SESSION_BREAK': { sl_min: 100, sl_max: 1000, sl_step: 50, tp_min: 200, tp_max: 3000, tp_step: 100 },
     'AUTO': { sl_min: 100, sl_max: 2000, sl_step: 50, tp_min: 200, tp_max: 4000, tp_step: 100 },
+    'AUTO_VOTE': { sl_min: 150, sl_max: 2000, sl_step: 50, tp_min: 300, tp_max: 4000, tp_step: 100 },
   };
 
   strategyDescriptions: { [key: string]: string } = {
@@ -115,6 +117,7 @@ export class SignalResearchComponent implements OnInit {
     'LONDON_BREAKOUT': 'Breakout del range asiatico (00:00-07:00 UTC) all\'apertura di Londra. Entry su M5 con volume confirmation. SL al centro del range, TP 1.5x altezza range. Solo 07:00-11:00 UTC.',
     'SESSION_BREAK': 'Multi-symbol breakout del high/low della sessione precedente (ASIA/LONDON/NY per forex, giorno prec. per stock). Entry M5 con volume > 1.5x media. SL al centro range, TP 1.5x altezza range.',
     'AUTO': 'Regime router: rileva il regime di mercato (TREND/RANGE/TRANSITION) e delega alla strategia ottimale. TREND→SUPER logic, RANGE→Mean Reversion VWAP, TRANSITION→Session Breakout. SL/TP dinamici per regime.',
+    'AUTO_VOTE': 'Confluence voting: 3 strategie votano (Trend EMA+HMA, Breakout sessione, Mean Reversion VWAP+RSI). Trade solo se 2+ votano stessa direzione. Alta selettività, meno trade ma più qualità.',
   };
 
   allStrategies = Object.keys(this.strategyTimeframes);
