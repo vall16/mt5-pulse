@@ -361,8 +361,12 @@ class SignalStrategy:
 
         # ── mercato aperto? ──
         if not is_market_open(symbol):
-            log(trader_id, f"⏸ Mercato chiuso (weekend) per {symbol}")
+            if not session.get("market_closed_logged"):
+                log(trader_id, f"⏸ Mercato chiuso (weekend) per {symbol}")
+                session["market_closed_logged"] = True
             return
+        else:
+            session["market_closed_logged"] = False
 
         # ── blocco notturno ──
         block_night = getattr(trader, 'block_night_trading', False)

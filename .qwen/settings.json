@@ -66,7 +66,9 @@
       "Bash(\\\")",
       "Bash(get-psdrive *)",
       "Bash(powershell *)",
-      "Bash(diskpart *)"
+      "Bash(diskpart *)",
+      "Bash(reg *)",
+      "Bash(set *)"
     ]
   },
   "$version": 4
