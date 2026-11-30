@@ -1229,6 +1229,167 @@ class MsftStrategy(SignalStrategy):
         return False
 
 
+class MsftProStrategy(SignalStrategy):
+    """MSFT_PRO: migliorata rispetto a MSFT base.
+    - RSI stretto (45-65 buy / 35-55 sell)
+    - Skip primi 15 min post-open (9:30-9:45 ET)
+    - Filtro VWAP (price > VWAP per buy, < per sell)
+    - EMA gap distance (gap > 0.3×ATR, non solo segno)
+    - Volume in aumento (vol_now > vol_prev E vol_now > avg×1.3)
+    - Trailing stop ATR (chiude se prezzo torna sotto/sopra entry -/+ 1×ATR)
+    """
+    name = "MSFT_PRO"
+    requires_m1 = False
+    requires_m5 = True
+    requires_m15 = True
+
+    def _is_us_market_open(self) -> bool:
+        now = datetime.now(ZoneInfo("America/New_York"))
+        if now.isoweekday() > 5:
+            return False
+        return 9.5 <= now.hour + now.minute / 60 < 16.0
+
+    def _is_post_open_noise(self) -> bool:
+        """True nei primi 15 min dopo open (9:30-9:45 ET)."""
+        now = datetime.now(ZoneInfo("America/New_York"))
+        if now.isoweekday() > 5:
+            return False
+        t = now.hour + now.minute / 60
+        return 9.5 <= t < 9.75
+
+    def compute_indicators(self, df_m1, df_m5, df_m15, df_h1=None):
+        df = df_m5
+
+        # ATR M5
+        prev_close = df["close"].shift(1)
+        tr = df.apply(lambda r: max(
+            r["high"] - r["low"],
+            abs(r["high"] - prev_close[r.name]) if pd.notna(prev_close[r.name]) else r["high"] - r["low"],
+            abs(r["low"] - prev_close[r.name]) if pd.notna(prev_close[r.name]) else r["high"] - r["low"],
+        ), axis=1)
+        atr_m5 = tr.rolling(14).mean().iloc[-1]
+
+        # EMA + gap distance
+        ema_short = compute_ema(df, 5).iloc[-1]
+        ema_long = compute_ema(df, 15).iloc[-1]
+        ema_gap = abs(ema_short - ema_long)
+        ema_gap_ok = ema_gap > atr_m5 * 0.3 if atr_m5 > 0 else False
+
+        # RSI
+        rsi = compute_rsi(df, 14).iloc[-1]
+
+        # HMA slope
+        hma_series = compute_hma(df)
+        hma_slope = hma_series.iloc[-1] - hma_series.iloc[-4]
+
+        # VWAP (session-based: usa le candele M5 dall'open)
+        # Approssimazione: VWAP = sum(typical_price × vol) / sum(vol) sulle ultime 78 candele M5 (6.5h)
+        lookback = min(78, len(df))
+        df_vwap = df.iloc[-lookback:]
+        tp = (df_vwap["high"] + df_vwap["low"] + df_vwap["close"]) / 3
+        vol = df_vwap["tick_volume"]
+        vwap = (tp * vol).sum() / vol.sum() if vol.sum() > 0 else df_vwap["close"].iloc[-1]
+
+        # Volume momentum: vol_now > vol_prev E vol_now > avg×1.3
+        volume_avg = df["tick_volume"].rolling(20).mean().iloc[-1]
+        volume_now = df["tick_volume"].iloc[-1]
+        volume_prev = df["tick_volume"].iloc[-2]
+        volume_ok = (volume_now > volume_prev and volume_now > volume_avg * 1.3) if volume_avg > 0 else False
+
+        # Spike
+        candle_body = abs(df["close"].iloc[-1] - df["open"].iloc[-1])
+        is_spike = candle_body > atr_m5 * 3 if atr_m5 > 0 else False
+
+        # Trend macro M15
+        ema20_m15 = compute_ema(df_m15, 20).iloc[-1]
+        price_m15 = df_m15["close"].iloc[-1]
+        trend_macro_up = price_m15 > ema20_m15
+
+        # Session
+        us_open = self._is_us_market_open()
+        post_open_noise = self._is_post_open_noise()
+
+        price = df["close"].iloc[-1]
+
+        return Indicators(
+            ema_short=ema_short,
+            ema_long=ema_long,
+            ema_gap_ok=ema_gap_ok,
+            rsi=rsi,
+            hma_slope=hma_slope,
+            vwap=vwap,
+            price=price,
+            volume_ok=volume_ok,
+            atr_m5=atr_m5,
+            is_spike=is_spike,
+            trend_macro_up=trend_macro_up,
+            us_market_open=us_open,
+            post_open_noise=post_open_noise,
+        )
+
+    def buy_condition(self, ind: Indicators) -> bool:
+        return (
+            ind.us_market_open
+            and not ind.post_open_noise
+            and not ind.is_spike
+            and ind.ema_short > ind.ema_long
+            and ind.ema_gap_ok
+            and ind.hma_slope > 0
+            and ind.trend_macro_up
+            and ind.price > ind.vwap
+            and 45 < ind.rsi < 65
+            and ind.volume_ok
+        )
+
+    def sell_condition(self, ind: Indicators) -> bool:
+        return (
+            ind.us_market_open
+            and not ind.post_open_noise
+            and not ind.is_spike
+            and ind.ema_short < ind.ema_long
+            and ind.ema_gap_ok
+            and ind.hma_slope < 0
+            and not ind.trend_macro_up
+            and ind.price < ind.vwap
+            and 35 < ind.rsi < 55
+            and ind.volume_ok
+        )
+
+    def get_dynamic_sl_tp(self, ind: Indicators):
+        atr = getattr(ind, "atr_m5", 0)
+        if atr <= 0:
+            return 150, 300
+        sl = max(150, int(atr * 1.5 * 100))
+        tp = max(sl + 100, int(atr * 2.5 * 100))
+        return sl, tp
+
+    def on_hold_action(self, ind, has_buy, has_sell, prev_signal):
+        # Trailing stop ATR: chiudi se prezzo torna oltre 1×ATR dall'entry
+        entry = getattr(ind, "entry_price", None)
+        atr = getattr(ind, "atr_m5", 0)
+        if entry and atr > 0:
+            if has_buy and ind.price < entry - atr:
+                return "close_buy"
+            if has_sell and ind.price > entry + atr:
+                return "close_sell"
+        # Fallback time exit: 45 min max
+        if (has_buy or has_sell) and getattr(ind, "position_age_seconds", 0) > 2700:
+            return "close_buy" if has_buy else "close_sell"
+        return None
+
+    def get_log_details(self, ind: Indicators) -> str:
+        atr = getattr(ind, "atr_m5", 0)
+        vwap = getattr(ind, "vwap", 0)
+        return (f"(EMA5:{ind.ema_short:.2f} EMA15:{ind.ema_long:.2f} RSI:{ind.rsi:.1f} "
+                f"VWAP:{vwap:.2f} ATR:{atr:.2f} US:{'✓' if ind.us_market_open else '✗'})")
+
+    def reverse_on_buy(self, has_sell: bool) -> bool:
+        return False
+
+    def reverse_on_sell(self, has_buy: bool) -> bool:
+        return False
+
+
 class NvdaStrategy(SignalStrategy):
     name = "NVDA"
     requires_m1 = False
@@ -2339,6 +2500,7 @@ STRATEGIES = {
     "SUPER_LIVE": SuperXauLiveStrategy(),
     "ICHIMOKU": IchimokuXauStrategy(),
     "MSFT": MsftStrategy(),
+    "MSFT_PRO": MsftProStrategy(),
     "NVDA": NvdaStrategy(),
     "SUPER_USDJPY": SuperUsdJpyStrategy(),
     "GBPUSD": GbpUsdStrategy(),

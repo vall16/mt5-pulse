@@ -63,7 +63,7 @@ export class BacktestComponent implements OnDestroy, OnInit {
     'SUPER', 'SUPER_ADAPTIVE', 'SUPER_DM', 'SUPER_LIVE', 'SUPER_PRO', 'SUPER_USDJPY',
     'BASE', 'BASE_NOHOLD', 'TRENDGUARD', 'TRENDGUARD_XAU',
     'ICHIMOKU', 'EURUSD_NOHOLD',
-    'MSFT', 'NVDA',
+    'MSFT', 'MSFT_PRO', 'NVDA',
     'GBPUSD', 'GBPJPY', 'AUDJPY'
   ];
 
