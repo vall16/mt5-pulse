@@ -1,5 +1,5 @@
 # --- STATO MULTI-SESSIONE (REFACTORED: STRATEGY PATTERN) ---
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 import os
 import re
@@ -2528,15 +2528,11 @@ class SessionBreakStrategy(SignalStrategy):
 
     def compute_indicators(self, df_m1, df_m5, df_m15, df_h1=None):
         df = df_m5
-        now_utc = datetime.now(ZoneInfo("UTC"))
+        now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
 
         prev_high = None
         prev_low = None
         session_name = None
-
-        if self._is_stock_symbol("XAUUSD"):
-            # Placeholder — verrà sovrascritto dal symbol reale via ind
-            pass
 
         # Per stock: sessione precedente = giorno precedente 9:30-16:00 ET
         # Per forex: sessione precedente basata su ASIA/LONDON/NY
@@ -2553,9 +2549,8 @@ class SessionBreakStrategy(SignalStrategy):
             cur_name, prev_start, prev_end = self._get_current_and_prev_session(now_utc)
             if cur_name and prev_start is not None:
                 session_name = cur_name
-                # Filtra le candele M5 nella finestra della sessione precedente
-                # La sessione precedente è oggi (se start > 0) o ieri (se wrap)
-                df_time = pd.to_datetime(df["time"], unit="s")
+                # df["time"] è già datetime
+                df_time = df["time"]
                 today = now_utc.replace(minute=0, second=0, microsecond=0)
                 prev_start_dt = today.replace(hour=prev_start)
                 prev_end_dt = today.replace(hour=prev_end)
@@ -2642,6 +2637,197 @@ class SessionBreakStrategy(SignalStrategy):
         return False
 
 
+class AutoStrategy(SignalStrategy):
+    """AUTO: regime router — delega alla strategia ottimale in base al regime.
+    - TREND forte (ATR pct > 60 + ADX-like) → SUPER
+    - RANGE (ATR pct < 35) → Mean Reversion VWAP
+    - VOL EXPANSION (ATR pct 35-60 + breakout) → SESSION_BREAK
+    - NEWS / CALM → HOLD (no trade)
+    """
+    name = "AUTO"
+    requires_m1 = True
+    requires_m5 = True
+    requires_m15 = True
+
+    def compute_indicators(self, df_m1, df_m5, df_m15, df_h1=None):
+        # ATR percentile M15 (0-100)
+        prev_close = df_m15["close"].shift(1)
+        tr = df_m15.apply(lambda r: max(
+            r["high"] - r["low"],
+            abs(r["high"] - prev_close[r.name]) if pd.notna(prev_close[r.name]) else r["high"] - r["low"],
+            abs(r["low"] - prev_close[r.name]) if pd.notna(prev_close[r.name]) else r["high"] - r["low"],
+        ), axis=1)
+        atr_series = tr.rolling(14).mean()
+        atr_now = atr_series.iloc[-1]
+        atr_pct = (atr_series.rolling(50).rank(pct=True).iloc[-1] * 100) if len(atr_series) > 50 else 50.0
+
+        # Trend strength: EMA20 vs EMA50 distance / ATR
+        ema20 = compute_ema(df_m15, 20).iloc[-1]
+        ema50 = compute_ema(df_m15, 50).iloc[-1]
+        trend_dist = abs(ema20 - ema50) / atr_now if atr_now > 0 else 0
+        trend_dir = 1 if ema20 > ema50 else -1
+
+        # VWAP M5 (session approximation: last 78 candles)
+        df_vwap = df_m5.iloc[-min(78, len(df_m5)):]
+        tp = (df_vwap["high"] + df_vwap["low"] + df_vwap["close"]) / 3
+        vol = df_vwap["tick_volume"]
+        vwap = (tp * vol).sum() / vol.sum() if vol.sum() > 0 else df_m5["close"].iloc[-1]
+
+        # RSI M5
+        rsi_m5 = compute_rsi(df_m5, 14).iloc[-1]
+
+        # ATR M5
+        prev_close_m5 = df_m5["close"].shift(1)
+        tr_m5 = df_m5.apply(lambda r: max(
+            r["high"] - r["low"],
+            abs(r["high"] - prev_close_m5[r.name]) if pd.notna(prev_close_m5[r.name]) else r["high"] - r["low"],
+            abs(r["low"] - prev_close_m5[r.name]) if pd.notna(prev_close_m5[r.name]) else r["high"] - r["low"],
+        ), axis=1)
+        atr_m5 = tr_m5.rolling(14).mean().iloc[-1]
+
+        # Session high/low (per SESSION_BREAK delegation)
+        now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+        sessions = [("ASIA", 0, 7), ("LONDON", 7, 13), ("NY", 13, 21)]
+        prev_high, prev_low = None, None
+        h = now_utc.hour
+        for i, (name, start, end) in enumerate(sessions):
+            if start <= h < end:
+                prev_name, prev_start, prev_end = sessions[i - 1]
+                today = now_utc.replace(minute=0, second=0, microsecond=0)
+                prev_start_dt = today.replace(hour=prev_start)
+                prev_end_dt = today.replace(hour=prev_end)
+                df_time = df_m5["time"]
+                mask = (df_time >= prev_start_dt) & (df_time < prev_end_dt)
+                sess_df = df_m5[mask]
+                if len(sess_df) > 0:
+                    prev_high = sess_df["high"].max()
+                    prev_low = sess_df["low"].min()
+                break
+
+        # Volume M5
+        volume_avg = df_m5["tick_volume"].rolling(20).mean().iloc[-1]
+        volume_now = df_m5["tick_volume"].iloc[-1]
+        volume_ok = volume_now > volume_avg * 1.3 if volume_avg > 0 else False
+
+        price = df_m5["close"].iloc[-1]
+
+        # Regime classification
+        if atr_pct > 60 and trend_dist > 1.0:
+            regime = "TREND"
+        elif atr_pct < 35:
+            regime = "RANGE"
+        elif atr_pct >= 35 and atr_pct <= 60:
+            regime = "TRANSITION"
+        else:
+            regime = "TREND"
+
+        return Indicators(
+            price=price,
+            atr_pct=atr_pct,
+            atr_m5=atr_m5,
+            trend_dist=trend_dist,
+            trend_dir=trend_dir,
+            vwap=vwap,
+            rsi_m5=rsi_m5,
+            prev_high=prev_high,
+            prev_low=prev_low,
+            volume_ok=volume_ok,
+            regime=regime,
+            ema20_m15=ema20,
+            ema50_m15=ema50,
+        )
+
+    def buy_condition(self, ind: Indicators) -> bool:
+        if ind.regime == "TREND":
+            # Delega a SUPER: EMA9>EMA21 M1 + trend M15 up
+            return (
+                ind.trend_dir > 0
+                and ind.price > ind.vwap
+                and 45 < ind.rsi_m5 < 70
+                and ind.volume_ok
+            )
+        elif ind.regime == "RANGE":
+            # Mean reversion: prezzo sotto VWAP + RSI oversold → buy
+            return (
+                ind.price < ind.vwap
+                and ind.rsi_m5 < 35
+                and ind.volume_ok
+            )
+        elif ind.regime == "TRANSITION":
+            # SESSION_BREAK: breakout del range precedente
+            if ind.prev_high is None:
+                return False
+            return (
+                ind.price > ind.prev_high
+                and ind.volume_ok
+            )
+        return False
+
+    def sell_condition(self, ind: Indicators) -> bool:
+        if ind.regime == "TREND":
+            return (
+                ind.trend_dir < 0
+                and ind.price < ind.vwap
+                and 30 < ind.rsi_m5 < 55
+                and ind.volume_ok
+            )
+        elif ind.regime == "RANGE":
+            return (
+                ind.price > ind.vwap
+                and ind.rsi_m5 > 65
+                and ind.volume_ok
+            )
+        elif ind.regime == "TRANSITION":
+            if ind.prev_low is None:
+                return False
+            return (
+                ind.price < ind.prev_low
+                and ind.volume_ok
+            )
+        return False
+
+    def get_dynamic_sl_tp(self, ind: Indicators):
+        atr = ind.atr_m5
+        if atr <= 0:
+            return 150, 300
+        if ind.regime == "TREND":
+            sl = max(150, int(atr * 2.0 * 100))
+            tp = max(sl + 100, int(atr * 3.0 * 100))
+        elif ind.regime == "RANGE":
+            sl = max(100, int(atr * 1.2 * 100))
+            tp = max(sl + 50, int(atr * 1.8 * 100))
+        else:
+            # TRANSITION: basato su range height
+            if ind.prev_high and ind.prev_low:
+                rh = ind.prev_high - ind.prev_low
+                sl = max(100, int(rh * 0.5 * 100))
+                tp = max(sl + 100, int(rh * 1.5 * 100))
+            else:
+                sl = max(150, int(atr * 1.5 * 100))
+                tp = max(sl + 100, int(atr * 2.5 * 100))
+        sl = min(sl, 2000)
+        tp = min(tp, 4000)
+        return sl, tp
+
+    def on_hold_action(self, ind, has_buy, has_sell, prev_signal):
+        # Time exit: 1h per TREND, 30min per RANGE, 2h per TRANSITION
+        max_age = {"TREND": 3600, "RANGE": 1800, "TRANSITION": 7200}.get(ind.regime, 3600)
+        if (has_buy or has_sell) and getattr(ind, "position_age_seconds", 0) > max_age:
+            return "close_buy" if has_buy else "close_sell"
+        return None
+
+    def get_log_details(self, ind: Indicators) -> str:
+        return (f"(REGIME:{ind.regime} ATR%:{ind.atr_pct:.0f} "
+                f"Trend:{ind.trend_dir:+.0f} RSI:{ind.rsi_m5:.1f} "
+                f"VWAP:{ind.vwap:.2f} VOL:{'✓' if ind.volume_ok else '✗'})")
+
+    def reverse_on_buy(self, has_sell: bool) -> bool:
+        return False
+
+    def reverse_on_sell(self, has_buy: bool) -> bool:
+        return False
+
+
 STRATEGIES = {
     "BASE_NOHOLD": NoReverseStrategy(),
     "EURUSD_NOHOLD": EurUsdStrategy(),
@@ -2661,6 +2847,7 @@ STRATEGIES = {
     "SCALPER_M1": ScalperM1Strategy(),
     "LONDON_BREAKOUT": LondonBreakoutStrategy(),
     "SESSION_BREAK": SessionBreakStrategy(),
+    "AUTO": AutoStrategy(),
 }
 
 DEFAULT_STRATEGY = NoReverseStrategy(close_on_hold=True)

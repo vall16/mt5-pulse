@@ -83,6 +83,7 @@ export class UserDashboardComponent implements OnInit {
   { value: 'NVDA', label: 'NVDA M15' },
   { value: 'SCALPER_M1', label: 'EURUSD Scalper M1' },
   { value: 'SESSION_BREAK', label: 'Session Break' },
+  { value: 'AUTO', label: 'AUTO (Regime Router)' },
   ];
 
   availableSessions = [

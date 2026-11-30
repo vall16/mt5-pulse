@@ -377,6 +377,26 @@ export class StrategiesGuideComponent {
         'Complementare a SUPER: SB tradà i breakout, SUPER tradà il trend in corso',
         'Time exit 2h: se il breakout non decolla, esce da solo'
       ]
+    },
+    {
+      name: 'AUTO',
+      title: 'AUTO — Regime Router',
+      description: 'Strategia meta che rileva il regime di mercato e delega alla logica ottimale. TREND (ATR% > 60 + EMA dist) → trend following. RANGE (ATR% < 35) → mean reversion VWAP. TRANSITION (35-60) → session breakout. SL/TP e time exit adattivi per regime.',
+      symbols: ['XAUUSD', 'EURUSD', 'GBPUSD', 'GBPJPY', 'AUDJPY', 'MSFT', 'NVDA'],
+      timeframe: 'M1 + M5 + M15',
+      polling: '30-60 sec',
+      slRange: '100-2000 (dinamico per regime)',
+      tpRange: '200-4000 (dinamico per regime)',
+      bestSession: 'Tutte (adattivo)',
+      riskLevel: 'Medio',
+      frequency: '1-4 trade/giorno (dipende dal regime)',
+      tags: ['Meta', 'Regime', 'Adaptive', 'Multi-Symbol', 'Ensemble'],
+      tips: [
+        'Non è una strategia singola: è un router che attiva la logica giusta per il regime',
+        'In TREND usa SL/TP ampi (2×/3× ATR), in RANGE stretti (1.2×/1.8× ATR)',
+        'Time exit adattivo: 1h TREND, 30min RANGE, 2h TRANSITION',
+        'Ideale come strategia "default" se non vuoi pensare a quale usare'
+      ]
     }
   ];
 
