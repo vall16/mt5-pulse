@@ -85,6 +85,7 @@ export class UserDashboardComponent implements OnInit {
   { value: 'SESSION_BREAK', label: 'Session Break' },
   { value: 'AUTO', label: 'AUTO (Regime Router)' },
   { value: 'AUTO_VOTE', label: 'AUTO VOTE (Confluence)' },
+  { value: 'AUTO_REVERSAL', label: 'AUTO REVERSAL (Fade)' },
   ];
 
   availableSessions = [

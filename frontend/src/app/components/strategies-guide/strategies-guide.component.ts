@@ -417,6 +417,26 @@ export class StrategiesGuideComponent {
         'SL/TP più ampi (2×/3× ATR) perché la confluence dà più confidence',
         'Time exit 1h: se il trade non decolla in 1h, esce da solo'
       ]
+    },
+    {
+      name: 'AUTO_REVERSAL',
+      title: 'AUTO REVERSAL — Contrarian Fade',
+      description: 'Sfrutta il disaccordo tra TREND e MEAN REVERSION. Quando il trend è in SELL ma il prezzo è oversold (sotto VWAP - 1.5×ATR, RSI < 35) → reversal BUY (fade il downtrend). Quando il trend è in BUY ma il prezzo è overbought (sopra VWAP + 1.5×ATR, RSI > 65) → reversal SELL. SL stretto 1.5×ATR, TP 2×ATR, time exit 30min.',
+      symbols: ['XAUUSD', 'EURUSD', 'GBPUSD', 'GBPJPY', 'AUDJPY', 'MSFT', 'NVDA'],
+      timeframe: 'M5 + M15',
+      polling: '30-60 sec',
+      slRange: '100-1500 (1.5× ATR)',
+      tpRange: '200-3000 (2× ATR)',
+      bestSession: 'Tutte (contrarian)',
+      riskLevel: 'Alto',
+      frequency: '1-2 trade/giorno (solo su disaccordo)',
+      tags: ['Meta', 'Contrarian', 'Reversal', 'Multi-Symbol', 'Fade'],
+      tips: [
+        'Entra CONTRO il trend: il trend deve essere attivo ma il prezzo deve essere estremo',
+        'Se il trend è forte e non si è esaurito, lo SL stretto (1.5×ATR) limita il danno',
+        'Time exit 30min: se la reversal non parte subito, il trade fallisce',
+        'Complementare a AUTO_VOTE: AV cerca consenso, AR cerca disaccordo'
+      ]
     }
   ];
 

@@ -2973,6 +2973,114 @@ class AutoVoteStrategy(SignalStrategy):
         return False
 
 
+class AutoReversalStrategy(SignalStrategy):
+    """AUTO_REVERSAL: sfrutta il disaccordo tra TREND e MEAN REVERSION.
+    Quando il trend dice SELL ma la mean-reversion dice BUY (oversold) → reversal BUY (fade il downtrend).
+    Quando il trend dice BUY ma la mean-reversion dice SELL (overbought) → reversal SELL (fade l'uptrend).
+    Entrata nella direzione della mean-reversion (contrarian).
+    """
+    name = "AUTO_REVERSAL"
+    requires_m1 = False
+    requires_m5 = True
+    requires_m15 = True
+
+    def compute_indicators(self, df_m1, df_m5, df_m15, df_h1=None):
+        df = df_m5
+
+        # ── TREND (stessa logica di AUTO_VOTE) ──
+        ema9 = compute_ema(df, 9).iloc[-1]
+        ema21 = compute_ema(df, 21).iloc[-1]
+        hma_series = compute_hma(df)
+        hma_slope = hma_series.iloc[-1] - hma_series.iloc[-4]
+        ema50_m15 = compute_ema(df_m15, 50).iloc[-1]
+        price_m15 = df_m15["close"].iloc[-1]
+        trend_m15_up = price_m15 > ema50_m15
+        trend_m15_down = price_m15 < ema50_m15
+
+        trend_buy = ema9 > ema21 and hma_slope > 0 and trend_m15_up
+        trend_sell = ema9 < ema21 and hma_slope < 0 and trend_m15_down
+
+        # ── MEAN REVERSION (VWAP + RSI estremo) ──
+        df_vwap = df.iloc[-min(78, len(df)):]
+        tp = (df_vwap["high"] + df_vwap["low"] + df_vwap["close"]) / 3
+        vol = df_vwap["tick_volume"]
+        vwap = (tp * vol).sum() / vol.sum() if vol.sum() > 0 else df["close"].iloc[-1]
+        rsi = compute_rsi(df, 14).iloc[-1]
+
+        # ATR M5
+        prev_close = df["close"].shift(1)
+        tr = df.apply(lambda r: max(
+            r["high"] - r["low"],
+            abs(r["high"] - prev_close[r.name]) if pd.notna(prev_close[r.name]) else r["high"] - r["low"],
+            abs(r["low"] - prev_close[r.name]) if pd.notna(prev_close[r.name]) else r["high"] - r["low"],
+        ), axis=1)
+        atr = tr.rolling(14).mean().iloc[-1]
+
+        price = df["close"].iloc[-1]
+
+        # MR: BUY se oversold (sotto VWAP - 1.5×ATR + RSI < 35), SELL se overbought
+        mr_buy = price < (vwap - atr * 1.5) and rsi < 35
+        mr_sell = price > (vwap + atr * 1.5) and rsi > 65
+
+        # ── REVERSAL: disaccordo tra trend e MR ──
+        # Reversal BUY: trend dice SELL (downtrend) MA MR dice BUY (oversold) → fade il downtrend
+        reversal_buy = trend_sell and mr_buy
+        # Reversal SELL: trend dice BUY (uptrend) MA MR dice SELL (overbought) → fade l'uptrend
+        reversal_sell = trend_buy and mr_sell
+
+        return Indicators(
+            price=price,
+            atr=atr,
+            vwap=vwap,
+            rsi=rsi,
+            trend_buy=trend_buy,
+            trend_sell=trend_sell,
+            mr_buy=mr_buy,
+            mr_sell=mr_sell,
+            reversal_buy=reversal_buy,
+            reversal_sell=reversal_sell,
+        )
+
+    def buy_condition(self, ind: Indicators) -> bool:
+        return ind.reversal_buy
+
+    def sell_condition(self, ind: Indicators) -> bool:
+        return ind.reversal_sell
+
+    def get_dynamic_sl_tp(self, ind: Indicators):
+        atr = ind.atr
+        if atr <= 0:
+            return 100, 200
+        # Reversal: SL stretto (1.5×ATR), TP moderato (2×ATR) — se non gira subito, esce
+        sl = max(100, int(atr * 1.5 * 100))
+        tp = max(sl + 50, int(atr * 2.0 * 100))
+        sl = min(sl, 1500)
+        tp = min(tp, 3000)
+        return sl, tp
+
+    def on_hold_action(self, ind, has_buy, has_sell, prev_signal):
+        # Time exit: 30min — le reversal sono rapide o falliscono
+        if (has_buy or has_sell) and getattr(ind, "position_age_seconds", 0) > 1800:
+            return "close_buy" if has_buy else "close_sell"
+        return None
+
+    def get_log_details(self, ind: Indicators) -> str:
+        parts = []
+        if ind.trend_buy: parts.append("T↑")
+        if ind.trend_sell: parts.append("T↓")
+        if ind.mr_buy: parts.append("M↑")
+        if ind.mr_sell: parts.append("M↓")
+        parts.append(f"RSI:{ind.rsi:.1f}")
+        parts.append(f"ATR:{ind.atr:.2f}")
+        return f"(REV {' '.join(parts)})"
+
+    def reverse_on_buy(self, has_sell: bool) -> bool:
+        return False
+
+    def reverse_on_sell(self, has_buy: bool) -> bool:
+        return False
+
+
 STRATEGIES = {
     "BASE_NOHOLD": NoReverseStrategy(),
     "EURUSD_NOHOLD": EurUsdStrategy(),
@@ -2994,6 +3102,7 @@ STRATEGIES = {
     "SESSION_BREAK": SessionBreakStrategy(),
     "AUTO": AutoStrategy(),
     "AUTO_VOTE": AutoVoteStrategy(),
+    "AUTO_REVERSAL": AutoReversalStrategy(),
 }
 
 DEFAULT_STRATEGY = NoReverseStrategy(close_on_hold=True)

@@ -64,7 +64,7 @@ export class BacktestComponent implements OnDestroy, OnInit {
     'BASE', 'BASE_NOHOLD', 'TRENDGUARD', 'TRENDGUARD_XAU',
     'ICHIMOKU', 'EURUSD_NOHOLD',
     'MSFT', 'MSFT_PRO', 'NVDA',
-    'GBPUSD', 'GBPJPY', 'AUDJPY', 'SESSION_BREAK', 'AUTO', 'AUTO_VOTE'
+    'GBPUSD', 'GBPJPY', 'AUDJPY', 'SESSION_BREAK', 'AUTO', 'AUTO_VOTE', 'AUTO_REVERSAL'
   ];
 
   symbols = ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'GBPJPY', 'AUDJPY', 'MSFT', 'MSFT.NAS', 'NVDA', 'NVDA.NAS'];
