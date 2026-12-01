@@ -250,6 +250,39 @@ def precompute_indicators(dfs):
         df_h1["vol_avg"] = df_h1["tick_volume"].rolling(20).mean()
 
 
+def _session_break_levels(ts, times, highs, lows, i):
+    """Livelli (high/low) della sessione precedente per SESSION_BREAK in backtest.
+
+    La strategia usa datetime.now() in compute_indicators: su barre storiche
+    non trova la finestra di sessione e prev_high/prev_low restano None
+    (zero trade). Qui i livelli vengono calcolati dall'ora della candela (ts,
+    UTC naive, coerente col live). Non tocca la logica live.
+    """
+    SESSIONS = [("ASIA", 0, 7), ("LONDON", 7, 13), ("NY", 13, 21)]
+    bar_dt = pd.Timestamp(ts).to_pydatetime()
+    h = bar_dt.hour
+    session_name = None
+    prev_start = prev_end = None
+    for idx, (name, start, end) in enumerate(SESSIONS):
+        if start <= h < end:
+            session_name = name
+            prev_start, prev_end = SESSIONS[idx - 1][1], SESSIONS[idx - 1][2]
+            break
+    if session_name is None:
+        return None, None, None
+    today = bar_dt.replace(minute=0, second=0, microsecond=0)
+    prev_start_np = np.datetime64(today.replace(hour=prev_start), "ns")
+    prev_end_np = np.datetime64(today.replace(hour=prev_end), "ns")
+    lo = max(0, i - 200)
+    seg_t = times[lo:i + 1]
+    mask = (seg_t >= prev_start_np) & (seg_t < prev_end_np)
+    if not mask.any():
+        return None, None, session_name
+    seg_h = highs[lo:i + 1][mask]
+    seg_l = lows[lo:i + 1][mask]
+    return float(seg_h.max()), float(seg_l.min()), session_name
+
+
 def run_backtest(strategy, dfs, symbol, lot, balance, cancel_flag=None, progress_callback=None, direction_filter="both", skip_indicators=False, sl_pts_override=None, tp_pts_override=None, verbose=True):
     _print = print if verbose else lambda *a, **k: None
     trades = []
@@ -309,6 +342,11 @@ def run_backtest(strategy, dfs, symbol, lot, balance, cancel_flag=None, progress
     if use_m5:
         for col in ["hma", "hma_prev", "atr_m5", "ema5", "ema15", "ema20", "rsi14", "tick_volume", "vol_avg"]:
             m5_arr[col] = df_m5[col].values
+        # SESSION_BREAK: high/low M5 per i livelli di sessione (solo backtest)
+        m5_high = df_m5["high"].values
+        m5_low = df_m5["low"].values
+    else:
+        m5_high = m5_low = None
 
     m15_arr = {}
     if use_m15:
@@ -550,6 +588,19 @@ def run_backtest(strategy, dfs, symbol, lot, balance, cancel_flag=None, progress
                 vol_now = m5_arr["tick_volume"][i]
                 vol_avg = m5_arr["vol_avg"][i]
                 ind.volume_ok = vol_now > vol_avg * 0.8 if pd.notna(vol_avg) and vol_avg > 0 else True
+
+            # ── SESSION_BREAK: livelli di sessione dal timestamp (solo backtest) ──
+            # La strategia usa datetime.now() in compute_indicators: in backtest
+            # storico non trova la finestra di sessione. Qui i livelli (prev_high/
+            # prev_low/range) vengono calcolati dall'ora della candela, senza
+            # toccare la logica live.
+            if strategy.name == "SESSION_BREAK" and use_m5:
+                ph, pl, sess = _session_break_levels(ts, m5_times, m5_high, m5_low, i)
+                ind.prev_high = ph
+                ind.prev_low = pl
+                ind.session_name = sess
+                ind.range_height = (ph - pl) if (ph is not None and pl is not None) else 0
+                ind.range_mid = (ph + pl) / 2 if (ph is not None and pl is not None) else 0
 
             # ── SUPER_ADAPTIVE: indicatori condivisi con il live ──
             # Solo per il nuovo segnale: gli altri restano sul percorso storico.
