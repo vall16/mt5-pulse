@@ -395,13 +395,22 @@ class SignalStrategy:
         df_m15 = get_data(symbol, 15, 300, slave_url) if self.requires_m15 else None
         df_h1 = get_data(symbol, 16385, 120, slave_url) if self.requires_h1 else None
 
+        missing = []
         if self.requires_m1 and (df_m1 is None or df_m1.empty):
-            return
+            missing.append("M1")
         if self.requires_m5 and (df_m5 is None or df_m5.empty):
-            return
+            missing.append("M5")
         if self.requires_m15 and (df_m15 is None or df_m15.empty):
-            return
+            missing.append("M15")
         if self.requires_h1 and (df_h1 is None or df_h1.empty):
+            missing.append("H1")
+        if missing:
+            # Warning throttled (1/60s): senza questo un slave down resta invisibile
+            # (get_data fallisce in silenzio e il ciclo viene saltato senza log).
+            now_ts = time.time()
+            if now_ts - session.get("last_data_warn_ts", 0) >= 60:
+                log(trader_id, f"⚠️ Dati non disponibili da {slave_url} ({', '.join(missing)}) — slave MT5 offline? ciclo saltato")
+                session["last_data_warn_ts"] = now_ts
             return
 
         # ── skip H1 se candela non ancora chiusa ──
@@ -3133,7 +3142,12 @@ def polling_loop_timer(trader_id: int):
         session = sessions[trader_id]
         trader = session["trader"]
 
-    run_signal_logic(trader_id)
+    try:
+        run_signal_logic(trader_id)
+    except Exception as e:
+        # Non far morire il loop: un'eccezione non gestita impediva la
+        # riprogrammazione del timer e il trader restava muto per sempre.
+        log(trader_id, f"❌ Errore nel ciclo di polling: {e!r}")
 
     interval = int(trader.custom_signal_interval or 5)
     with sessions_lock:
