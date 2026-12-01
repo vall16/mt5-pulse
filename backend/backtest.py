@@ -348,6 +348,16 @@ def run_backtest(strategy, dfs, symbol, lot, balance, cancel_flag=None, progress
     else:
         m5_high = m5_low = None
 
+    # AUTO_VOTE: serie M5 aggiuntive per i voti di confluence (solo backtest)
+    av_ema9 = av_ema21 = av_vwap = None
+    if strategy.name == "AUTO_VOTE" and use_m5:
+        av_ema9 = compute_ema(df_m5, 9).values
+        av_ema21 = compute_ema(df_m5, 21).values
+        _tp = (df_m5["high"] + df_m5["low"] + df_m5["close"]) / 3
+        _vol = df_m5["tick_volume"]
+        av_vwap = ((_tp * _vol).rolling(78, min_periods=1).sum()
+                    / _vol.rolling(78, min_periods=1).sum()).values
+
     m15_arr = {}
     if use_m15:
         for col in ["close", "ema50", "ema5", "ema20_m15", "ema200", "hma", "hma_prev",
@@ -555,23 +565,31 @@ def run_backtest(strategy, dfs, symbol, lot, balance, cancel_flag=None, progress
                 ind.hma = h1_arr["hma"][i]
                 ind.hma_prev = h1_arr["hma_prev"][i]
             elif use_m15:
-                ind.ema_short = m15_arr["ema5"][i]
-                ind.ema_long = m15_arr["ema20_m15"][i]
-                ind.ema_long200 = m15_arr["ema200"][i]
-                ind.rsi = m15_arr["rsi14"][i]
-                ind.hma = m15_arr["hma"][i]
-                ind.hma_prev = m15_arr["hma_prev"][i]
-                ind.atr_m15 = m15_arr["atr_m15"][i]
-                vol_now = m15_arr["tick_volume"][i]
-                vol_avg = m15_arr["vol_avg"][i]
+                # `i` è l'indice sul timeframe primario (es. M5); per gli array M15
+                # serve l'indice M15 corretto, altrimenti si esce dai limiti quando
+                # il primario è più granulare dell'M15 (es. AUTO_VOTE: M5 primario).
+                idx_m15 = int(m15_end.searchsorted(ts, side="right")) - 1
+                if idx_m15 < 0:
+                    idx_m15 = 0
+                elif idx_m15 >= len(m15_arr["close"]):
+                    idx_m15 = len(m15_arr["close"]) - 1
+                ind.ema_short = m15_arr["ema5"][idx_m15]
+                ind.ema_long = m15_arr["ema20_m15"][idx_m15]
+                ind.ema_long200 = m15_arr["ema200"][idx_m15]
+                ind.rsi = m15_arr["rsi14"][idx_m15]
+                ind.hma = m15_arr["hma"][idx_m15]
+                ind.hma_prev = m15_arr["hma_prev"][idx_m15]
+                ind.atr_m15 = m15_arr["atr_m15"][idx_m15]
+                vol_now = m15_arr["tick_volume"][idx_m15]
+                vol_avg = m15_arr["vol_avg"][idx_m15]
                 ind.volume_ok = vol_now > vol_avg * 1.2 if pd.notna(vol_avg) and vol_avg > 0 else True
-                ind.trend_macro_up = price > m15_arr["ema50"][i] if pd.notna(m15_arr["ema50"][i]) else None
+                ind.trend_macro_up = price > m15_arr["ema50"][idx_m15] if pd.notna(m15_arr["ema50"][idx_m15]) else None
                 ind.trend_macro_50_up = ind.trend_macro_up
-                if i > 0:
-                    ind.ema_short_prev = m15_arr["ema5"][i - 1]
-                    ind.ema_long_prev = m15_arr["ema20_m15"][i - 1]
-                    ind.price_prev = m15_arr["close"][i - 1]
-                    ind.rsi_prev = m15_arr["rsi14"][i - 1]
+                if idx_m15 > 0:
+                    ind.ema_short_prev = m15_arr["ema5"][idx_m15 - 1]
+                    ind.ema_long_prev = m15_arr["ema20_m15"][idx_m15 - 1]
+                    ind.price_prev = m15_arr["close"][idx_m15 - 1]
+                    ind.rsi_prev = m15_arr["rsi14"][idx_m15 - 1]
                 else:
                     ind.ema_short_prev = None
                     ind.ema_long_prev = None
@@ -601,6 +619,57 @@ def run_backtest(strategy, dfs, symbol, lot, balance, cancel_flag=None, progress
                 ind.session_name = sess
                 ind.range_height = (ph - pl) if (ph is not None and pl is not None) else 0
                 ind.range_mid = (ph + pl) / 2 if (ph is not None and pl is not None) else 0
+
+            # ── AUTO_VOTE: voti di confluence dal timestamp (solo backtest) ──
+            # La strategia usa datetime.now() per il voto BREAKOUT: in backtest
+            # storico non trova la finestra di sessione. Qui i 3 voti (TREND,
+            # BREAKOUT, MEAN_REV) sono ricalcolati dall'ora della candela, senza
+            # toccare la logica live.
+            if strategy.name == "AUTO_VOTE" and use_m5:
+                _p = price
+                _e9 = av_ema9[i]
+                _e21 = av_ema21[i]
+                _hs = (m5_arr["hma"][i] - m5_arr["hma"][i - 3]) if i >= 3 else 0.0
+                if use_m15:
+                    _j15 = int(np.searchsorted(m15_times, ts, side="right")) - 1
+                    if _j15 < 0:
+                        _j15 = 0
+                    elif _j15 >= len(m15_arr["close"]):
+                        _j15 = len(m15_arr["close"]) - 1
+                    _e50 = m15_arr["ema50"][_j15]
+                    _p15 = m15_arr["close"][_j15]
+                else:
+                    _e50 = _p15 = None
+                _t15u = _e50 is not None and _p15 > _e50
+                _t15d = _e50 is not None and _p15 < _e50
+                trend_buy = _e9 > _e21 and _hs > 0 and _t15u
+                trend_sell = _e9 < _e21 and _hs < 0 and _t15d
+                _ph, _pl, _ = _session_break_levels(ts, m5_times, m5_high, m5_low, i)
+                _vn = m5_arr["tick_volume"][i]
+                _va = m5_arr["vol_avg"][i]
+                volume_ok = _vn > _va * 1.3 if (pd.notna(_va) and _va > 0) else False
+                breakout_buy = _ph is not None and _p > _ph and volume_ok
+                breakout_sell = _pl is not None and _p < _pl and volume_ok
+                _vw = av_vwap[i]
+                _at = m5_arr["atr_m5"][i]
+                _rs = m5_arr["rsi14"][i]
+                mr_buy = _p < (_vw - _at * 1.5) and _rs < 35
+                mr_sell = _p > (_vw + _at * 1.5) and _rs > 65
+                ind.buy_votes = int(trend_buy) + int(breakout_buy) + int(mr_buy)
+                ind.sell_votes = int(trend_sell) + int(breakout_sell) + int(mr_sell)
+                ind.trend_buy = trend_buy
+                ind.trend_sell = trend_sell
+                ind.breakout_buy = breakout_buy
+                ind.breakout_sell = breakout_sell
+                ind.mr_buy = mr_buy
+                ind.mr_sell = mr_sell
+                ind.volume_ok = volume_ok
+                ind.prev_high = _ph
+                ind.prev_low = _pl
+                ind.vwap = _vw
+                ind.atr = _at
+                ind.rsi = _rs
+                ind.price = _p
 
             # ── SUPER_ADAPTIVE: indicatori condivisi con il live ──
             # Solo per il nuovo segnale: gli altri restano sul percorso storico.
