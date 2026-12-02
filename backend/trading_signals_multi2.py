@@ -3,6 +3,7 @@ from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 import os
 import re
+import json
 import threading
 import time
 
@@ -249,6 +250,94 @@ def close_slave_position(trader_id: int):
         log(trader_id, f"📥 {trader.name} CLOSE Response: {resp.text}")
     except Exception as e:
         log(trader_id, f"Errore chiusura: {e}")
+
+
+def send_order_symbol(trader_id: int, symbol: str, direction: str,
+                      sl_points=None, tp_points=None, volume=None):
+    """Invia un ordine su un simbolo esplicito (usato da MULTI_AI).
+    sl_points/tp_points in punti; volume opzionale (default trader.fix_lot)."""
+    with sessions_lock:
+        if trader_id not in sessions:
+            return
+        trader = sessions[trader_id]["trader"]
+        trader_data = sessions[trader_id]["trader_data"]
+
+    slave_url = f"http://{trader_data['slave_ip']}:{trader_data['slave_port']}"
+    try:
+        info_resp = requests.get(f"{slave_url}/symbol_info/{symbol}", timeout=10)
+        tick_resp = requests.get(f"{slave_url}/symbol_tick/{symbol}", timeout=10)
+        if info_resp.status_code != 200 or tick_resp.status_code != 200:
+            log(trader_id, f"Impossibile recuperare dati dallo slave per {symbol}")
+            return
+        sym_info = info_resp.json()
+        tick = tick_resp.json()
+    except Exception as e:
+        log(trader_id, f"Errore connessione slave per {symbol}: {e}")
+        return
+
+    pip_value = float(sym_info.get("point", 0.00001))
+    if direction == "buy":
+        price = tick["ask"]
+        sl_value = price - (float(sl_points) * pip_value) if sl_points and sl_points > 0 else None
+        tp_value = price + (float(tp_points) * pip_value) if tp_points and tp_points > 0 else None
+    else:
+        price = tick["bid"]
+        sl_value = price + (float(sl_points) * pip_value) if sl_points and sl_points > 0 else None
+        tp_value = price - (float(tp_points) * pip_value) if tp_points and tp_points > 0 else None
+
+    volume_value = volume if volume is not None else trader.fix_lot
+    if volume_value is not None:
+        volume_value = max(0.01, min(float(volume_value), 100.0))
+
+    log(trader_id, f"📐 {trader.name} {direction.upper()} {symbol}: SL={sl_points}pts ({sl_value}), TP={tp_points}pts ({tp_value})")
+
+    payload = {
+        "trader_id": trader_id,
+        "order_type": direction,
+        "volume": volume_value,
+        "symbol": symbol,
+        "sl": sl_value,
+        "tp": tp_value,
+        "broker": trader.broker,
+    }
+    try:
+        resp = requests.post(
+            f"{BASE_URL}/db/traders/{trader_id}/open_order_on_slave",
+            json=payload, timeout=75
+        )
+        log(trader_id, f"📥 {trader.name} {direction.upper()} {symbol} Response: {resp.text}")
+    except Exception as e:
+        log(trader_id, f"Errore invio ordine {symbol}: {e}")
+
+
+def close_position_symbol(trader_id: int, symbol: str):
+    """Chiude la posizione aperta su un simbolo esplicito (usato da MULTI_AI)."""
+    payload = {"symbol": symbol, "trader_id": trader_id}
+    try:
+        resp = requests.post(
+            f"{BASE_URL}/db/traders/{trader_id}/close_order_on_slave",
+            json=payload, timeout=75
+        )
+        log(trader_id, f"📥 {symbol} CLOSE Response: {resp.text}")
+    except Exception as e:
+        log(trader_id, f"Errore chiusura {symbol}: {e}")
+
+
+def _parse_llm_json(content: str):
+    """Estrae un JSON da una risposta LLM (anche dentro blocchi ```json)."""
+    if not content:
+        return None
+    content = content.strip()
+    fence = re.search(r"```(?:json)?\s*(.*?)```", content, re.DOTALL)
+    if fence:
+        content = fence.group(1)
+    start, end = content.find("{"), content.rfind("}")
+    if start == -1 or end == -1:
+        return None
+    try:
+        return json.loads(content[start:end + 1])
+    except Exception:
+        return None
 
 
 # ─────────────────────── PER-TRADER LOG ───────────────────────
@@ -3090,6 +3179,338 @@ class AutoReversalStrategy(SignalStrategy):
         return False
 
 
+class MultiSymbolAI(SignalStrategy):
+    """MULTI_AI — ragionamento intelligente su N simboli, fino a 3 posizioni in parallelo.
+
+    Ogni ciclo raccoglie uno snapshot di mercato (ATR M5, regime M15, sessione,
+    mercato aperto) per ogni simbolo del basket, lo invia a un LLM (OpenRouter)
+    che decide per ciascuno BUY/SELL/HOLD con confidenza e SL/TP, e gestisce fino
+    a `max_positions` posizioni contemporanee (con uscite automatiche).
+
+    Senza OPENROUTER_API_KEY (o su errore LLM) usa un fallback deterministico:
+    scoring multi-fattore (come SUPER_DM) per ogni simbolo, trade sul migliore.
+
+    Config (strategy_params JSON):
+      {"symbols": ["XAUUSD","EURUSD","GBPUSD"], "max_positions": 3,
+       "model": "openrouter/free", "min_confidence": 0.6, "llm_interval": 300}
+    """
+    name = "MULTI_AI"
+    requires_m1 = True
+    requires_m5 = True
+    requires_m15 = True
+
+    DEFAULT_SYMBOLS = ["XAUUSD", "EURUSD", "GBPUSD"]
+    DEFAULT_MAX_POSITIONS = 3
+    DEFAULT_MIN_CONFIDENCE = 0.6
+    DEFAULT_LLM_INTERVAL = 300  # secondi tra una chiamata LLM e l'altra
+
+    def __init__(self):
+        # Riuso di SUPER_DM per il fallback deterministico (scoring multi-fattore).
+        self._dm = SuperXauDecisionStrategy()
+
+    # ── config per-trader ──
+    def _cfg(self, trader):
+        params = getattr(trader, "strategy_params", None)
+        if isinstance(params, str):
+            try:
+                params = json.loads(params)
+            except Exception:
+                params = {}
+        params = params or {}
+        symbols = params.get("symbols") or [trader.selected_symbol] or self.DEFAULT_SYMBOLS
+        if isinstance(symbols, str):
+            symbols = [s.strip() for s in symbols.split(",") if s.strip()]
+        symbols = [s for s in symbols if s] or self.DEFAULT_SYMBOLS
+        return {
+            "symbols": symbols,
+            "max_positions": int(params.get("max_positions", self.DEFAULT_MAX_POSITIONS)),
+            "model": params.get("model", "openrouter/free"),
+            "min_confidence": float(params.get("min_confidence", self.DEFAULT_MIN_CONFIDENCE)),
+            "llm_interval": int(params.get("llm_interval", self.DEFAULT_LLM_INTERVAL)),
+        }
+
+    @staticmethod
+    def _sf(series, idx=-2, default=None):
+        try:
+            v = series.iloc[idx]
+            if pd.isna(v):
+                v = series.iloc[-1]
+            if pd.isna(v):
+                return default
+            return float(v)
+        except Exception:
+            return default
+
+    # ── snapshot mercato per simbolo ──
+    def _snapshot(self, symbol, slave_url):
+        try:
+            df_m1 = get_data(symbol, 1, 100, slave_url)
+            df_m5 = get_data(symbol, 5, 100, slave_url)
+            df_m15 = get_data(symbol, 15, 300, slave_url)
+            if df_m5 is None or df_m5.empty:
+                return {"symbol": symbol, "ok": False, "error": "Nessun dato M5"}
+            atr_m5 = self._sf(compute_atr(df_m5))
+            atr_m15_pct = None
+            regime = "NORMAL"
+            if df_m15 is not None and not df_m15.empty:
+                atr_m15_pct = self._sf(compute_rolling_percentile(compute_atr(df_m15), REGIME_WINDOW))
+                regime = compute_regime(atr_m15_pct, is_spike=False)
+            return {
+                "symbol": symbol,
+                "ok": True,
+                "atr_m5": round(atr_m5, 5) if atr_m5 is not None else None,
+                "atr_m15_pct": round(atr_m15_pct, 3) if atr_m15_pct is not None else None,
+                "regime": regime,
+                "session": get_current_session(),
+                "market_open": is_market_open(symbol),
+                "night": is_night_time(),
+                "_df": (df_m1, df_m5, df_m15),
+            }
+        except Exception as e:
+            return {"symbol": symbol, "ok": False, "error": str(e)}
+
+    # ── decisione ──
+    def _decide(self, trader, cfg, snapshots, open_by_symbol):
+        llm = self._llm_decide(trader, cfg, snapshots, open_by_symbol)
+        if llm is not None:
+            return llm
+        return self._fallback_decide(cfg, snapshots)
+
+    def _llm_decide(self, trader, cfg, snapshots, open_by_symbol):
+        api_key = os.environ.get("OPENROUTER_API_KEY")
+        if not api_key:
+            return None
+        prompt = self._build_prompt(cfg, snapshots, open_by_symbol)
+        try:
+            from openai import OpenAI
+            client = OpenAI(base_url="https://openrouter.ai/api/v1", api_key=api_key, timeout=90)
+            resp = client.chat.completions.create(
+                model=cfg["model"],
+                messages=[{"role": "user", "content": prompt}],
+                max_tokens=2000,
+            )
+            content = resp.choices[0].message.content or ""
+            data = _parse_llm_json(content)
+            if not data or "decisions" not in data:
+                return None
+            return self._normalize_decisions(data["decisions"], cfg["symbols"])
+        except Exception as e:
+            log(trader.id, f"⚠️ MULTI_AI: errore LLM: {e}")
+            return None
+
+    def _normalize_decisions(self, raw, symbols):
+        out = {}
+        if not isinstance(raw, dict):
+            return out
+        for sym in symbols:
+            d = raw.get(sym)
+            if not isinstance(d, dict):
+                continue
+            action = str(d.get("action", "HOLD")).strip().upper()
+            if action not in ("BUY", "SELL", "HOLD"):
+                action = "HOLD"
+            try:
+                conf = float(d.get("confidence", 0.0))
+            except Exception:
+                conf = 0.0
+            conf = max(0.0, min(1.0, conf))
+            sl = d.get("sl_points")
+            tp = d.get("tp_points")
+            try:
+                sl = int(sl) if sl is not None else None
+            except Exception:
+                sl = None
+            try:
+                tp = int(tp) if tp is not None else None
+            except Exception:
+                tp = None
+            out[sym] = {
+                "action": action,
+                "confidence": conf,
+                "sl_points": sl,
+                "tp_points": tp,
+                "reason": str(d.get("reason", ""))[:200],
+            }
+        return out
+
+    def _fallback_decide(self, cfg, snapshots):
+        """Deterministico: scoring multi-fattore (SUPER_DM) per simbolo, trade sul migliore."""
+        scored = []
+        for snap in snapshots:
+            if not snap.get("ok"):
+                continue
+            df_m1, df_m5, df_m15 = snap.get("_df", (None, None, None))
+            if df_m1 is None or df_m5 is None or df_m15 is None:
+                continue
+            try:
+                ind = self._dm.compute_indicators(df_m1, df_m5, df_m15)
+                sb, _ = self._dm._score_buy(ind)
+                ss, _ = self._dm._score_sell(ind)
+            except Exception:
+                continue
+            if sb >= ss and sb >= self._dm.THRESHOLD:
+                scored.append((snap["symbol"], "BUY", sb, ind))
+            elif ss > sb and ss >= self._dm.THRESHOLD:
+                scored.append((snap["symbol"], "SELL", ss, ind))
+        scored.sort(key=lambda x: x[2], reverse=True)
+        out = {}
+        for sym, action, score, ind in scored:
+            sl, tp = self._dm.get_dynamic_sl_tp(ind)
+            out[sym] = {
+                "action": action,
+                "confidence": round(score, 3),
+                "sl_points": sl,
+                "tp_points": tp,
+                "reason": "fallback deterministico (no LLM)",
+            }
+        return out
+
+    def _build_prompt(self, cfg, snapshots, open_by_symbol):
+        lines = []
+        for s in snapshots:
+            if not s.get("ok"):
+                lines.append(f"- {s['symbol']}: dati non disponibili")
+                continue
+            ob, os_ = open_by_symbol.get(s["symbol"], (False, False))
+            pos = "BUY" if ob else ("SELL" if os_ else "nessuna")
+            lines.append(
+                f"- {s['symbol']}: regime={s['regime']} atr_m5={s['atr_m5']} "
+                f"atr_m15_pct={s['atr_m15_pct']} sessione={s['session']} "
+                f"aperto={s['market_open']} notte={s['night']} posizione_aperta={pos}"
+            )
+        block = "\n".join(lines) if lines else "Nessun simbolo."
+        return f"""Sei un gestore di portafoglio per un sistema di trading automatico su MetaTrader 5.
+Devi decidere, per OGNUNO dei simboli del basket, se aprire una posizione (BUY o SELL) o restare a guardare (HOLD).
+Puoi avere al massimo {cfg['max_positions']} posizioni aperte contemporaneamente.
+
+Momento attuale: {now_str()} (ora Roma).
+
+## Stato di mercato del basket
+{block}
+
+## Regole
+- Trade solo i setup più forti e puliti (regime TREND/NORMAL, ATR in espansione, non in spike/NEWS).
+- In regime NEWS o RANGE debole, preferisci HOLD.
+- Se un simbolo ha già una posizione aperta nella stessa direzione, resta HOLD (non raddoppiare).
+- Assegna a ogni simbolo: action (BUY/SELL/HOLD), confidence (0-1), sl_points e tp_points (in punti, coerenti con l'ATR), reason breve in italiano.
+
+## OUTPUT (SOLO JSON valido, niente testo fuori dal JSON)
+{{"reasoning": "sintesi in italiano (max 120 parole)", "decisions": {{"<SIMBOLO>": {{"action": "BUY", "confidence": 0.8, "sl_points": 500, "tp_points": 600, "reason": "..."}}}}}}
+Le chiavi di decisions devono essere esattamente i simboli del basket."""
+
+    # ── ciclo live ──
+    def run(self, trader_id: int):
+        with sessions_lock:
+            if trader_id not in sessions:
+                return
+            session = sessions[trader_id]
+            trader = session["trader"]
+            trader_data = session["trader_data"]
+
+        cfg = self._cfg(trader)
+        symbols = cfg["symbols"]
+        slave_url = f"http://{trader_data['slave_ip']}:{trader_data['slave_port']}"
+
+        # blocchi globali (notte / sessioni)
+        if is_night_time() and getattr(trader, "block_night_trading", False):
+            return
+        sessions_filter = getattr(trader, "sessions_filter", None)
+        if sessions_filter:
+            allowed = [s.strip() for s in sessions_filter.split(",") if s.strip()]
+            current = get_current_session()
+            if allowed and current not in allowed:
+                return
+
+        # posizioni correnti sul basket
+        try:
+            resp = requests.get(f"{slave_url}/positions", timeout=5)
+            if resp.status_code != 200:
+                return
+            positions = resp.json()
+        except Exception:
+            return
+
+        open_by_symbol = {}
+        for sym in symbols:
+            ob = any(p["symbol"] == sym and p["type"] == 0 for p in positions)
+            os_ = any(p["symbol"] == sym and p["type"] == 1 for p in positions)
+            open_by_symbol[sym] = (ob, os_)
+        open_count = sum(1 for ob, os_ in open_by_symbol.values() if ob or os_)
+
+        # snapshot mercato
+        snapshots = [self._snapshot(sym, slave_url) for sym in symbols]
+
+        # decisione (LLM con cache, o fallback deterministico)
+        now_ts = time.time()
+        cached = session.get("_multi_ai")
+        if cached and now_ts - cached["ts"] < cfg["llm_interval"]:
+            decisions = cached["decisions"]
+        else:
+            decisions = self._decide(trader, cfg, snapshots, open_by_symbol)
+            with sessions_lock:
+                if trader_id in sessions:
+                    sessions[trader_id]["_multi_ai"] = {"ts": now_ts, "decisions": decisions}
+
+        # ── uscite: chiudi se la decisione non è più nella direzione aperta ──
+        for sym in symbols:
+            ob, os_ = open_by_symbol.get(sym, (False, False))
+            if not (ob or os_):
+                continue
+            d = decisions.get(sym)
+            want = d.get("action") if d else "HOLD"
+            conf = d.get("confidence", 0.0) if d else 0.0
+            if ob and not (want == "BUY" and conf >= cfg["min_confidence"]):
+                log(trader_id, f"🔻 MULTI_AI: chiudo BUY {sym} (decisione={want} conf={conf:.2f})")
+                close_position_symbol(trader_id, sym)
+                open_count -= 1
+            elif os_ and not (want == "SELL" and conf >= cfg["min_confidence"]):
+                log(trader_id, f"🔻 MULTI_AI: chiudo SELL {sym} (decisione={want} conf={conf:.2f})")
+                close_position_symbol(trader_id, sym)
+                open_count -= 1
+
+        # ── entrate: fino a max_positions ──
+        for sym in symbols:
+            if open_count >= cfg["max_positions"]:
+                break
+            d = decisions.get(sym)
+            if not d:
+                continue
+            action = d.get("action")
+            conf = d.get("confidence", 0.0)
+            if action not in ("BUY", "SELL") or conf < cfg["min_confidence"]:
+                continue
+            ob, os_ = open_by_symbol.get(sym, (False, False))
+            if ob or os_:
+                continue
+            if not is_market_open(sym):
+                continue
+            direction = "buy" if action == "BUY" else "sell"
+            sl = d.get("sl_points")
+            tp = d.get("tp_points")
+            if sl is None or tp is None:
+                sl, tp = 500, 600
+            log(trader_id, f"🔥 MULTI_AI: {action} {sym} conf={conf:.2f} SL={sl} TP={tp} — {d.get('reason','')}")
+            send_order_symbol(trader_id, sym, direction, sl_points=sl, tp_points=tp)
+            open_by_symbol[sym] = (direction == "buy", direction == "sell")
+            open_count += 1
+
+    # ── compatibilità backtest (single-symbol, delega a SUPER_DM) ──
+    def compute_indicators(self, df_m1, df_m5, df_m15, df_h1=None):
+        return self._dm.compute_indicators(df_m1, df_m5, df_m15, df_h1)
+
+    def buy_condition(self, ind):
+        return self._dm.buy_condition(ind)
+
+    def sell_condition(self, ind):
+        return self._dm.sell_condition(ind)
+
+    def get_dynamic_sl_tp(self, ind):
+        return self._dm.get_dynamic_sl_tp(ind)
+
+    def get_log_details(self, ind):
+        return "(MULTI_AI)"
+
+
 STRATEGIES = {
     "BASE_NOHOLD": NoReverseStrategy(),
     "EURUSD_NOHOLD": EurUsdStrategy(),
@@ -3112,6 +3533,7 @@ STRATEGIES = {
     "AUTO": AutoStrategy(),
     "AUTO_VOTE": AutoVoteStrategy(),
     "AUTO_REVERSAL": AutoReversalStrategy(),
+    "MULTI_AI": MultiSymbolAI(),
 }
 
 DEFAULT_STRATEGY = NoReverseStrategy(close_on_hold=True)

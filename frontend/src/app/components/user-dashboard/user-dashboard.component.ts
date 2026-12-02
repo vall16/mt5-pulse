@@ -86,6 +86,7 @@ export class UserDashboardComponent implements OnInit {
   { value: 'AUTO', label: 'AUTO (Regime Router)' },
   { value: 'AUTO_VOTE', label: 'AUTO VOTE (Confluence)' },
   { value: 'AUTO_REVERSAL', label: 'AUTO REVERSAL (Fade)' },
+  { value: 'MULTI_AI', label: 'MULTI AI (N simboli, LLM)' },
   ];
 
   availableSessions = [
@@ -121,6 +122,13 @@ export class UserDashboardComponent implements OnInit {
 
   setStrategyParamsText(trader: Trader, value: string): void {
     this.paramsEditor[trader.id] = value;
+  }
+
+  paramsPlaceholder(trader: Trader): string {
+    if (trader.selected_signal === 'MULTI_AI') {
+      return '{"symbols": ["XAUUSD","EURUSD","GBPUSD"], "max_positions": 3, "min_confidence": 0.6, "llm_interval": 300}';
+    }
+    return '{"score_threshold": 0.68, "risk_pct": 0.5}';
   }
 
   toggleSessionsDropdown(traderId: number) {

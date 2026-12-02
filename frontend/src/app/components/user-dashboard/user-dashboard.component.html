@@ -271,15 +271,20 @@
         <textarea [(ngModel)]="trader.notes" rows="3" placeholder="Note sul trader..."></textarea>
       </div>
 
-      <div class="notes-section" *ngIf="trader.selected_signal === 'SUPER_ADAPTIVE'">
-        <h6>⚙️ Parametri SUPER_ADAPTIVE (JSON)</h6>
+      <div class="notes-section" *ngIf="trader.selected_signal === 'SUPER_ADAPTIVE' || trader.selected_signal === 'MULTI_AI'">
+        <h6>⚙️ Parametri {{ trader.selected_signal }} (JSON)</h6>
         <textarea
           rows="6"
           spellcheck="false"
-          placeholder='{"score_threshold": 0.68, "risk_pct": 0.5}'
+          [placeholder]="paramsPlaceholder(trader)"
           [ngModel]="getStrategyParamsText(trader)"
           (ngModelChange)="setStrategyParamsText(trader, $event)"></textarea>
-        <small>Lascia vuoto per i default. Valori non validi vengono ignorati dal backend.</small>
+        <small *ngIf="trader.selected_signal === 'MULTI_AI'">
+          MULTI_AI: <code>symbols</code> = basket di N simboli, <code>max_positions</code> = max posizioni in parallelo (default 3),
+          <code>min_confidence</code> = soglia confidenza LLM, <code>llm_interval</code> = secondi tra una chiamata LLM.
+          Senza <code>OPENROUTER_API_KEY</code> usa il fallback deterministico (scoring tipo SUPER_DM).
+        </small>
+        <small *ngIf="trader.selected_signal !== 'MULTI_AI'">Lascia vuoto per i default. Valori non validi vengono ignorati dal backend.</small>
       </div>
       </div>
 
