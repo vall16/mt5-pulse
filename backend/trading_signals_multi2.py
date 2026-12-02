@@ -3202,7 +3202,7 @@ class MultiSymbolAI(SignalStrategy):
     DEFAULT_SYMBOLS = ["XAUUSD", "EURUSD", "GBPUSD"]
     DEFAULT_MAX_POSITIONS = 3
     DEFAULT_MIN_CONFIDENCE = 0.6
-    DEFAULT_LLM_INTERVAL = 300  # secondi tra una chiamata LLM e l'altra
+    DEFAULT_LLM_INTERVAL = 120  # secondi tra una chiamata LLM e l'altra
 
     def __init__(self):
         # Riuso di SUPER_DM per il fallback deterministico (scoring multi-fattore).
@@ -3437,19 +3437,21 @@ Le chiavi di decisions devono essere esattamente i simboli del basket."""
             open_by_symbol[sym] = (ob, os_)
         open_count = sum(1 for ob, os_ in open_by_symbol.values() if ob or os_)
 
-        # snapshot mercato
-        snapshots = [self._snapshot(sym, slave_url) for sym in symbols]
-
-        # decisione (LLM con cache, o fallback deterministico)
+        # decisione (LLM con cache, o fallback deterministico).
+        # Gli snapshot (3 chiamate HTTP per simbolo) servono solo per la
+        # decisione: si fetchano solo quando la cache scade, non a ogni ciclo.
         now_ts = time.time()
         cached = session.get("_multi_ai")
         if cached and now_ts - cached["ts"] < cfg["llm_interval"]:
             decisions = cached["decisions"]
         else:
+            snapshots = [self._snapshot(sym, slave_url) for sym in symbols]
             decisions = self._decide(trader, cfg, snapshots, open_by_symbol)
             with sessions_lock:
                 if trader_id in sessions:
                     sessions[trader_id]["_multi_ai"] = {"ts": now_ts, "decisions": decisions}
+
+        state_changed = False
 
         # ── uscite: chiudi se la decisione non è più nella direzione aperta ──
         for sym in symbols:
@@ -3462,11 +3464,15 @@ Le chiavi di decisions devono essere esattamente i simboli del basket."""
             if ob and not (want == "BUY" and conf >= cfg["min_confidence"]):
                 log(trader_id, f"🔻 MULTI_AI: chiudo BUY {sym} (decisione={want} conf={conf:.2f})")
                 close_position_symbol(trader_id, sym)
+                open_by_symbol[sym] = (False, False)
                 open_count -= 1
+                state_changed = True
             elif os_ and not (want == "SELL" and conf >= cfg["min_confidence"]):
                 log(trader_id, f"🔻 MULTI_AI: chiudo SELL {sym} (decisione={want} conf={conf:.2f})")
                 close_position_symbol(trader_id, sym)
+                open_by_symbol[sym] = (False, False)
                 open_count -= 1
+                state_changed = True
 
         # ── entrate: fino a max_positions ──
         for sym in symbols:
@@ -3493,6 +3499,15 @@ Le chiavi di decisions devono essere esattamente i simboli del basket."""
             send_order_symbol(trader_id, sym, direction, sl_points=sl, tp_points=tp)
             open_by_symbol[sym] = (direction == "buy", direction == "sell")
             open_count += 1
+            state_changed = True
+
+        # Se lo stato è cambiato (apertura/chiusura), invalido la cache LLM:
+        # il ciclo successivo ri-valuta subito con una decisione fresca, invece
+        # di restare in idle fino allo scadere dell'intervallo.
+        if state_changed:
+            with sessions_lock:
+                if trader_id in sessions:
+                    sessions[trader_id].pop("_multi_ai", None)
 
     # ── compatibilità backtest (single-symbol, delega a SUPER_DM) ──
     def compute_indicators(self, df_m1, df_m5, df_m15, df_h1=None):
