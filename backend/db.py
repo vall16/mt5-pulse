@@ -1,5 +1,6 @@
 from datetime import datetime
 import json
+import time
 from logging import info
 
 from pydantic import BaseModel
@@ -1583,25 +1584,58 @@ def open_order_on_slave(payload: OrderPayload):
 
         result = resp_order.json()
         r = result.get("result", {})
-        log(f"✅ Risposta SLAVE: retcode={r.get('retcode')}, deal={r.get('deal')}, ticket={r.get('order')}")
+        retcode = r.get("retcode")
+        deal = r.get("deal")
+        ticket = r.get("order") or r.get("deal")
+        log(f"✅ Risposta SLAVE: retcode={retcode}, deal={deal}, ticket={ticket}")
 
-        ticket = result.get("result", {}).get("order")
+        # Verifica reale: retcode 10009 non basta, serve deal!=0 oppure posizione presente sul broker.
+        # Evita falsi "ok" (e record DB fantasma) su conti reali.
+        verified = bool(deal and str(deal) != "0")
+        if not verified and ticket:
+            for attempt in range(2):
+                try:
+                    pos_resp = safe_get(f"{base_url_slave}/positions", timeout=10)
+                    if pos_resp.status_code == 200:
+                        positions = pos_resp.json() or []
+                        verified = any(
+                            str(p.get("ticket")) == str(ticket)
+                            or str(p.get("position_id")) == str(ticket)
+                            or str(p.get("identifier")) == str(ticket)
+                            for p in positions
+                        )
+                        if verified:
+                            break
+                except Exception as e:
+                    log(f"⚠️ Verifica posizione fallita (tentativo {attempt + 1}): {e}")
+                if attempt == 0:
+                    time.sleep(1)
+
+        if not verified:
+            log(f"⚠️ Ordine NON verificato sul broker (retcode={retcode}, deal={deal}, ticket={ticket}) — non salvo nel DB")
+            cursor.close()
+            conn.close()
+            return {
+                "status": "ko",
+                "message": f"Ordine accettato ma non verificato sul broker (retcode={retcode}, deal={deal}, ticket={ticket})",
+                "ticket": ticket,
+                "logs": logs_since(log_start),
+            }
 
         # 6️⃣ Scrive nel DB slave_orders
-        if ticket:
-            try:
-                cursor.execute("""
-                INSERT INTO slave_orders
-                    (trader_id, master_order_id, master_ticket, ticket,
-                     symbol, type, volume, price_open, opened_at)
-                VALUES (%s, NULL, NULL, %s, %s, %s, %s, %s, NOW())
-                """,
-                (trader_id, ticket, symbol, order_type, volume, price))
+        try:
+            cursor.execute("""
+            INSERT INTO slave_orders
+                (trader_id, master_order_id, master_ticket, ticket,
+                 symbol, type, volume, price_open, opened_at)
+            VALUES (%s, NULL, NULL, %s, %s, %s, %s, %s, NOW())
+            """,
+            (trader_id, ticket, symbol, order_type, volume, price))
 
-                conn.commit()
-                log(f"💾 Ordine SLAVE salvato nel DB. Ticket={ticket}")
-            except Exception as e:
-                log(f"❌ Errore salvataggio slave_orders: {e}")
+            conn.commit()
+            log(f"💾 Ordine SLAVE salvato nel DB. Ticket={ticket}")
+        except Exception as e:
+            log(f"❌ Errore salvataggio slave_orders: {e}")
 
         # 7️⃣ Fine
         cursor.close()
@@ -1611,7 +1645,6 @@ def open_order_on_slave(payload: OrderPayload):
             "status": "ok",
             "message": "Ordine inviato allo SLAVE",
             "ticket": ticket,
-            # "logs": logs
             "logs": logs_since(log_start)
 
         }
