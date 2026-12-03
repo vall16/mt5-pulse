@@ -12,7 +12,7 @@ from mysql.connector import Error as MySQLError
 import requests
 from models import LoginRequest, LoginResponse, ServerRequest, ServerReorderRequest, TraderServersUpdate,Trader, Newtrader,UserResponse, ServerResponse
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi import APIRouter
 from fastapi.middleware.cors import CORSMiddleware
 # import MetaTrader5 as mt5
@@ -1752,6 +1752,8 @@ def close_order_on_slave(payload: CloseOrderPayload):
 
                 # "logs": logs
                 }
+
+    return PlainTextResponse("ok")
 
 
 if __name__ == "__main__":
