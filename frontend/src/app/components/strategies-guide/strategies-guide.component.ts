@@ -437,6 +437,29 @@ export class StrategiesGuideComponent {
         'Time exit 30min: se la reversal non parte subito, il trade fallisce',
         'Complementare a AUTO_VOTE: AV cerca consenso, AR cerca disaccordo'
       ]
+    },
+    {
+      name: 'MULTI_AI',
+      title: 'MULTI AI — Basket multi-simbolo con LLM',
+      description: 'Strategia multi-simbolo: per ogni simbolo del basket chiede a un LLM (OpenRouter) oppure al fallback deterministico (score SUPER_DM) action BUY/SELL/HOLD, confidenza e SL/TP. Gestisce fino a max_positions posizioni in parallelo, con cache delle decisioni e uscite automatiche. Parametri JSON per-trader.',
+      symbols: ['XAUUSD', 'EURUSD', 'GBPUSD'],
+      timeframe: 'M1 + M5 + M15',
+      polling: '60 sec (Intervallo del trader)',
+      slRange: 'Dalla decisione LLM o 500/600 (fallback)',
+      tpRange: 'Dalla decisione LLM o 600 (fallback)',
+      bestSession: 'Dipende dal basket (filtro sessioni del trader)',
+      riskLevel: 'Medio',
+      frequency: 'Dipende da llm_interval e dall’esito della decisione',
+      tags: ['LLM', 'Multi-Symbol', 'Portfolio', 'JSON Params', 'OpenRouter'],
+      tips: [
+        'Parametri JSON: symbols, max_positions, min_confidence, llm_interval, model',
+        'Senza OPENROUTER_API_KEY usa lo score deterministico SUPER_DM (soglia 0.70)',
+        'Ogni trader ha la propria cache decisioni: puoi avere più MULTI_AI con basket diversi',
+        'La cache viene invalidata quando apri o chiudi una posizione: l’LLM può essere richiamato prima della scadenza di llm_interval',
+        'Attenzione: i punti SL/TP vengono convertiti con il point del simbolo — per FX e JPY vanno adattati',
+        'Il blocco notte 00-05 e il calendario weekend sono pensati per XAUUSD: verifica sugli altri strumenti',
+        'La compatibilità per tipo di strumento è nella tabella qui sotto'
+      ]
     }
   ];
 

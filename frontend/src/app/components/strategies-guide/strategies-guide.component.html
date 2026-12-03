@@ -64,4 +64,53 @@
       </div>
     </article>
   </div>
+
+  <section class="compat-section">
+    <h2>🧠 MULTI AI — Compatibilità per tipo di strumento</h2>
+    <p class="compat-note">
+      La logica è generica (dati, indicatori e regime relativo al simbolo), ma diverse impostazioni
+      sono tarate su XAUUSD: conversione SL/TP in punti, lotto fisso, blocco notte 00-05 e calendario weekend.
+    </p>
+    <table class="compat-table">
+      <thead>
+        <tr>
+          <th>Strumento</th>
+          <th>Fattibile?</th>
+          <th>Cosa serve</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>FX major liquide (EURUSD, GBPUSD, USDJPY)</td>
+          <td><span class="compat-badge compat-ok">Sì, con riserve</span></td>
+          <td>SL/TP convertiti in pip/ATR del simbolo, sizing migliore, sessioni giuste</td>
+        </tr>
+        <tr>
+          <td>Cross JPY (GBPJPY, AUDJPY)</td>
+          <td><span class="compat-badge compat-ok">Sì, con riserve</span></td>
+          <td>Come sopra + spread filter + non bloccare l'ASIA</td>
+        </tr>
+        <tr>
+          <td>Indici (US30, NAS100)</td>
+          <td><span class="compat-badge compat-partial">Solo dopo adattamenti</span></td>
+          <td>Point size, orari di borsa, gap, margini</td>
+        </tr>
+        <tr>
+          <td>Azioni (MSFT, NVDA)</td>
+          <td><span class="compat-badge compat-partial">Solo dopo adattamenti</span></td>
+          <td>Calendario di borsa, gap overnight, liquidità</td>
+        </tr>
+        <tr>
+          <td>Crypto (BTCUSD)</td>
+          <td><span class="compat-badge compat-no">No così com'è</span></td>
+          <td>Calendario 24/7, volatilità e SL/TP completamente diversi</td>
+        </tr>
+        <tr>
+          <td>Exotic/gold-correlati</td>
+          <td><span class="compat-badge compat-no">Sconsigliato</span></td>
+          <td>Spread, gap e slippage non gestiti</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
 </div>

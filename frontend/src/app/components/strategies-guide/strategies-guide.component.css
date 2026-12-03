@@ -182,8 +182,87 @@
   line-height: 1.4;
 }
 
+.compat-section {
+  margin-top: 32px;
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  padding: 20px;
+}
+
+.compat-section h2 {
+  font-size: 1.1rem;
+  color: #f1f5f9;
+  margin: 0 0 8px;
+}
+
+.compat-note {
+  color: #94a3b8;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  margin: 0 0 16px;
+}
+
+.compat-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.compat-table th {
+  text-align: left;
+  padding: 10px 12px;
+  background: #0f172a;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  font-size: 0.7rem;
+  border-bottom: 1px solid #334155;
+}
+
+.compat-table td {
+  padding: 10px 12px;
+  color: #cbd5e1;
+  line-height: 1.4;
+  border-bottom: 1px solid #334155;
+  vertical-align: top;
+}
+
+.compat-table tr:last-child td {
+  border-bottom: none;
+}
+
+.compat-badge {
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 12px;
+  white-space: nowrap;
+}
+
+.compat-ok {
+  background: #064e3b;
+  color: #6ee7b7;
+}
+
+.compat-partial {
+  background: #78350f;
+  color: #fcd34d;
+}
+
+.compat-no {
+  background: #7f1d1d;
+  color: #fca5a5;
+}
+
 @media (max-width: 900px) {
   .strategies-grid {
     grid-template-columns: 1fr;
+  }
+
+  .compat-table {
+    display: block;
+    overflow-x: auto;
   }
 }
