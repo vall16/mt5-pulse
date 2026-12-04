@@ -3462,13 +3462,13 @@ Le chiavi di decisions devono essere esattamente i simboli del basket."""
             want = d.get("action") if d else "HOLD"
             conf = d.get("confidence", 0.0) if d else 0.0
             if ob and not (want == "BUY" and conf >= cfg["min_confidence"]):
-                log(trader_id, f"🔻 MULTI_AI: chiudo BUY {sym} (decisione={want} conf={conf:.2f})")
+                log(trader_id, f"🔻 {self.name}: chiudo BUY {sym} (decisione={want} conf={conf:.2f})")
                 close_position_symbol(trader_id, sym)
                 open_by_symbol[sym] = (False, False)
                 open_count -= 1
                 state_changed = True
             elif os_ and not (want == "SELL" and conf >= cfg["min_confidence"]):
-                log(trader_id, f"🔻 MULTI_AI: chiudo SELL {sym} (decisione={want} conf={conf:.2f})")
+                log(trader_id, f"🔻 {self.name}: chiudo SELL {sym} (decisione={want} conf={conf:.2f})")
                 close_position_symbol(trader_id, sym)
                 open_by_symbol[sym] = (False, False)
                 open_count -= 1
@@ -3495,7 +3495,7 @@ Le chiavi di decisions devono essere esattamente i simboli del basket."""
             tp = d.get("tp_points")
             if sl is None or tp is None:
                 sl, tp = 500, 600
-            log(trader_id, f"🔥 MULTI_AI: {action} {sym} conf={conf:.2f} SL={sl} TP={tp} — {d.get('reason','')}")
+            log(trader_id, f"🔥 {self.name}: {action} {sym} conf={conf:.2f} SL={sl} TP={tp} — {d.get('reason','')}")
             send_order_symbol(trader_id, sym, direction, sl_points=sl, tp_points=tp)
             open_by_symbol[sym] = (direction == "buy", direction == "sell")
             open_count += 1
