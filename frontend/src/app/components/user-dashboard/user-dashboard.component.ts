@@ -87,6 +87,7 @@ export class UserDashboardComponent implements OnInit {
   { value: 'AUTO_VOTE', label: 'AUTO VOTE (Confluence)' },
   { value: 'AUTO_REVERSAL', label: 'AUTO REVERSAL (Fade)' },
   { value: 'MULTI_AI', label: 'MULTI AI (N simboli, LLM)' },
+  { value: 'MULTI_AI_SUPER', label: 'MULTI AI SUPER (snapshot ricco)' },
   ];
 
   availableSessions = [

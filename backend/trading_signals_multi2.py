@@ -3526,6 +3526,127 @@ Le chiavi di decisions devono essere esattamente i simboli del basket."""
         return "(MULTI_AI)"
 
 
+class MultiSymbolAISuper(MultiSymbolAI):
+    """MULTI_AI_SUPER — estende MULTI_AI con snapshot ricco per il LLM.
+
+    Aggiunge al prompt: EMA alignment (9/21/50), RSI M5+M15, MACD signal,
+    posizione vs Bollinger, ADX, ultimi 8 prezzi M5.
+    Tutto il resto (cache, uscite, sizing, fallback) ereditato da MULTI_AI.
+    """
+    name = "MULTI_AI_SUPER"
+
+    def _snapshot(self, symbol, slave_url):
+        snap = super()._snapshot(symbol, slave_url)
+        if not snap.get("ok"):
+            return snap
+        df_m1, df_m5, df_m15 = snap.get("_df", (None, None, None))
+        try:
+            # EMA alignment M5
+            ema9 = self._sf(compute_ema(df_m5, 9))
+            ema21 = self._sf(compute_ema(df_m5, 21))
+            ema50 = self._sf(compute_ema(df_m5, 50))
+            price = self._sf(df_m5['close'])
+            if ema9 and ema21 and ema50 and price:
+                if price > ema9 > ema21 > ema50:
+                    ema_align = "BULLISH"
+                elif price < ema9 < ema21 < ema50:
+                    ema_align = "BEARISH"
+                else:
+                    ema_align = "MIXED"
+            else:
+                ema_align = "N/A"
+
+            # RSI
+            rsi_m5 = self._sf(compute_rsi(df_m5, 14))
+            rsi_m15 = self._sf(compute_rsi(df_m15, 14)) if df_m15 is not None else None
+
+            # MACD M5
+            macd_line, macd_sig = compute_macd(df_m5)
+            macd_val = self._sf(macd_line)
+            macd_sig_val = self._sf(macd_sig)
+            macd_cross = "N/A"
+            if macd_val is not None and macd_sig_val is not None:
+                macd_cross = "BULL" if macd_val > macd_sig_val else "BEAR"
+
+            # Bollinger M5
+            bb_sma, bb_upper, bb_lower = compute_bollinger(df_m5)
+            bb_pos = "N/A"
+            if price is not None:
+                bb_up = self._sf(bb_upper)
+                bb_lo = self._sf(bb_lower)
+                if bb_up is not None and bb_lo is not None:
+                    if price > bb_up:
+                        bb_pos = "ABOVE_UPPER"
+                    elif price < bb_lo:
+                        bb_pos = "BELOW_LOWER"
+                    else:
+                        bb_pos = "INSIDE"
+
+            # ADX M15
+            adx_val = None
+            if df_m15 is not None:
+                adx_df = compute_adx(df_m15)
+                adx_val = self._sf(adx_df['ADX'])
+
+            # Ultimi 8 prezzi M5
+            recent_prices = df_m5['close'].tail(8).tolist()
+            recent_prices = [round(p, 5) for p in recent_prices if pd.notna(p)]
+
+            snap.update({
+                "ema_align": ema_align,
+                "rsi_m5": round(rsi_m5, 1) if rsi_m5 is not None else None,
+                "rsi_m15": round(rsi_m15, 1) if rsi_m15 is not None else None,
+                "macd": macd_cross,
+                "bollinger": bb_pos,
+                "adx_m15": round(adx_val, 1) if adx_val is not None else None,
+                "recent_prices": recent_prices,
+            })
+        except Exception:
+            pass
+        return snap
+
+    def _build_prompt(self, cfg, snapshots, open_by_symbol):
+        lines = []
+        for s in snapshots:
+            if not s.get("ok"):
+                lines.append(f"- {s['symbol']}: dati non disponibili")
+                continue
+            ob, os_ = open_by_symbol.get(s["symbol"], (False, False))
+            pos = "BUY" if ob else ("SELL" if os_ else "nessuna")
+            recent = s.get("recent_prices", [])
+            recent_str = " → ".join(str(p) for p in recent) if recent else "N/A"
+            lines.append(
+                f"- {s['symbol']}:\n"
+                f"  regime={s['regime']} atr_m5={s['atr_m5']} atr_m15_pct={s['atr_m15_pct']}\n"
+                f"  EMA(9/21/50)={s.get('ema_align','N/A')} RSI_M5={s.get('rsi_m5','N/A')} RSI_M15={s.get('rsi_m15','N/A')}\n"
+                f"  MACD={s.get('macd','N/A')} Bollinger={s.get('bollinger','N/A')} ADX_M15={s.get('adx_m15','N/A')}\n"
+                f"  prezzi_ultimi_8_M5: {recent_str}\n"
+                f"  sessione={s['session']} aperto={s['market_open']} notte={s['night']} posizione={pos}"
+            )
+        block = "\n".join(lines) if lines else "Nessun simbolo."
+        return f"""Sei un gestore di portafoglio esperto per un sistema di trading automatico su MetaTrader 5.
+
+Devi decidere, per OGNUNO dei simboli del basket, se aprire una posizione (BUY o SELL) o restare a guardare (HOLD).
+Puoi avere al massimo {cfg['max_positions']} posizioni aperte contemporaneamente.
+
+Momento attuale: {now_str()} (ora Roma).
+
+## Stato di mercato del basket (dettagliato)
+{block}
+
+## Regole di trading
+- Trade solo i setup con CONFLUENZA: almeno 3 indicatori allineati (es. EMA bullish + MACD bull + RSI non overbought + ADX > 20).
+- In regime NEWS o RANGE debole (ADX < 15), preferisci HOLD.
+- Se RSI_M5 > 75 (overbought) evita BUY; se RSI_M5 < 25 (oversold) evita SELL.
+- Se il prezzo è ABOVE_UPPER Bollinger, il BUY ha rischio ridotto (estensione); se BELOW_LOWER, il SELL ha rischio ridotto.
+- Se un simbolo ha già una posizione aperta nella stessa direzione, resta HOLD (non raddoppiare).
+- Assegna a ogni simbolo: action (BUY/SELL/HOLD), confidence (0-1), sl_points e tp_points (in punti, coerenti con l'ATR), reason breve in italiano.
+
+## OUTPUT (SOLO JSON valido, niente testo fuori dal JSON)
+{{"reasoning": "sintesi in italiano (max 120 parole)", "decisions": {{"<SIMBOLO>": {{"action": "BUY", "confidence": 0.8, "sl_points": 500, "tp_points": 600, "reason": "..."}}}}}}
+Le chiavi di decisions devono essere esattamente i simboli del basket."""
+
+
 STRATEGIES = {
     "BASE_NOHOLD": NoReverseStrategy(),
     "EURUSD_NOHOLD": EurUsdStrategy(),
@@ -3549,6 +3670,7 @@ STRATEGIES = {
     "AUTO_VOTE": AutoVoteStrategy(),
     "AUTO_REVERSAL": AutoReversalStrategy(),
     "MULTI_AI": MultiSymbolAI(),
+    "MULTI_AI_SUPER": MultiSymbolAISuper(),
 }
 
 DEFAULT_STRATEGY = NoReverseStrategy(close_on_hold=True)
