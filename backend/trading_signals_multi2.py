@@ -1488,6 +1488,220 @@ class MsftProStrategy(SignalStrategy):
         return False
 
 
+class MsftScalpStrategy(SignalStrategy):
+    """MSFT_SCALP — Scalper M1 su MSFT con 3 trigger discreti.
+
+    1. ORB: Opening Range Breakout (9:45-11:00 ET)
+    2. VWAP Stretch Reversion: fade dello stretch senza volume
+    3. Momentum Burst: follow-through su burst di volume 3×
+
+    Hold max 15 min. SL stretto (0.75×ATR M1). Volume = conferma primaria.
+    """
+    name = "MSFT_SCALP"
+    requires_m1 = True
+    requires_m5 = True
+    requires_m15 = False
+
+    def _is_us_market_open(self) -> bool:
+        now = datetime.now(ZoneInfo("America/New_York"))
+        if now.isoweekday() > 5:
+            return False
+        return 9.5 <= now.hour + now.minute / 60 < 16.0
+
+    def _is_lunch_lull(self) -> bool:
+        """11:30-13:30 ET: spread largo, volume basso, niente trade."""
+        now = datetime.now(ZoneInfo("America/New_York"))
+        if now.isoweekday() > 5:
+            return False
+        t = now.hour + now.minute / 60
+        return 11.5 <= t < 13.5
+
+    def _is_orb_window(self) -> bool:
+        """9:45-11:00 ET: finestra per il trigger ORB."""
+        now = datetime.now(ZoneInfo("America/New_York"))
+        if now.isoweekday() > 5:
+            return False
+        t = now.hour + now.minute / 60
+        return 9.75 <= t < 11.0
+
+    def compute_indicators(self, df_m1, df_m5, df_m15, df_h1=None):
+        df = df_m1
+
+        # ATR M1
+        atr_m1 = compute_atr(df).iloc[-2]
+
+        # ATR M5 (contesto)
+        atr_m5 = compute_atr(df_m5).iloc[-2]
+
+        # RSI M1
+        rsi_m1 = compute_rsi(df).iloc[-2]
+
+        # Volume M1
+        vol_avg_m1 = df["tick_volume"].rolling(20).mean().iloc[-2]
+        vol_now_m1 = df["tick_volume"].iloc[-2]
+        vol_prev_m1 = df["tick_volume"].iloc[-3]
+
+        # VWAP M5 (session approximation: last 78 candles = 6.5h)
+        lookback = min(78, len(df_m5))
+        df_vwap = df_m5.iloc[-lookback:]
+        tp_vwap = (df_vwap["high"] + df_vwap["low"] + df_vwap["close"]) / 3
+        vol_vwap = df_vwap["tick_volume"]
+        vwap = (tp_vwap * vol_vwap).sum() / vol_vwap.sum() if vol_vwap.sum() > 0 else df_m5["close"].iloc[-1]
+
+        # Price
+        price = df["close"].iloc[-2]
+
+        # ── ORB: Opening Range (prime 15 candele M1 dopo 9:30 ET) ──
+        orb_high = None
+        orb_low = None
+        orb_range = 0
+        if "time" in df.columns:
+            df_orb = df.copy()
+            df_orb["time_et"] = df_orb["time"].dt.tz_localize("UTC").dt.tz_convert("America/New_York")
+            mask = (df_orb["time_et"].dt.hour == 9) & (df_orb["time_et"].dt.minute >= 30)
+            orb_df = df_orb[mask].head(15)
+            if len(orb_df) >= 5:
+                orb_high = orb_df["high"].max()
+                orb_low = orb_df["low"].min()
+                orb_range = orb_high - orb_low
+
+        # ── Momentum Burst detection ──
+        candle_body = abs(df["close"].iloc[-2] - df["open"].iloc[-2])
+        is_burst = (
+            atr_m1 > 0
+            and vol_avg_m1 > 0
+            and candle_body > atr_m1 * 2
+            and vol_now_m1 > vol_avg_m1 * 3
+        )
+        burst_direction = 1 if df["close"].iloc[-2] > df["open"].iloc[-2] else -1
+        burst_body = candle_body if is_burst else 0
+
+        # ── VWAP Stretch detection ──
+        vwap_dist = (price - vwap) / atr_m1 if atr_m1 > 0 else 0
+        vol_declining = vol_now_m1 < vol_prev_m1
+
+        # ── Session flags ──
+        us_open = self._is_us_market_open()
+        lunch = self._is_lunch_lull()
+        orb_window = self._is_orb_window()
+
+        return Indicators(
+            price=price,
+            atr_m1=atr_m1,
+            atr_m5=atr_m5,
+            rsi_m1=rsi_m1,
+            vwap=vwap,
+            vwap_dist=vwap_dist,
+            vol_now=vol_now_m1,
+            vol_avg=vol_avg_m1,
+            vol_declining=vol_declining,
+            orb_high=orb_high,
+            orb_low=orb_low,
+            orb_range=orb_range,
+            is_burst=is_burst,
+            burst_direction=burst_direction,
+            burst_body=burst_body,
+            us_market_open=us_open,
+            lunch=lunch,
+            orb_window=orb_window,
+        )
+
+    def buy_condition(self, ind: Indicators) -> bool:
+        if not ind.us_market_open or ind.lunch:
+            return False
+
+        # Trigger 1: ORB breakout up
+        if ind.orb_window and ind.orb_high and ind.orb_range > 0:
+            if ind.price > ind.orb_high and ind.vol_now > ind.vol_avg * 2:
+                return True
+
+        # Trigger 2: VWAP stretch reversion (prezzo sotto VWAP, RSI oversold, volume in calo)
+        if ind.vwap_dist < -1.5 and ind.rsi_m1 < 30 and ind.vol_declining:
+            return True
+
+        # Trigger 3: Momentum burst up
+        if ind.is_burst and ind.burst_direction > 0:
+            return True
+
+        return False
+
+    def sell_condition(self, ind: Indicators) -> bool:
+        if not ind.us_market_open or ind.lunch:
+            return False
+
+        # Trigger 1: ORB breakout down
+        if ind.orb_window and ind.orb_low and ind.orb_range > 0:
+            if ind.price < ind.orb_low and ind.vol_now > ind.vol_avg * 2:
+                return True
+
+        # Trigger 2: VWAP stretch reversion (prezzo sopra VWAP, RSI overbought, volume in calo)
+        if ind.vwap_dist > 1.5 and ind.rsi_m1 > 70 and ind.vol_declining:
+            return True
+
+        # Trigger 3: Momentum burst down
+        if ind.is_burst and ind.burst_direction < 0:
+            return True
+
+        return False
+
+    def reverse_on_buy(self, has_sell: bool) -> bool:
+        return False
+
+    def reverse_on_sell(self, has_buy: bool) -> bool:
+        return False
+
+    def get_dynamic_sl_tp(self, ind: Indicators):
+        atr = ind.atr_m1
+        if atr <= 0:
+            return 50, 100
+
+        # SL: 0.75×ATR M1 (stretto, scalping)
+        sl = max(30, int(atr * 0.75 * 100))
+
+        # TP: dipende dal trigger
+        if ind.orb_window and ind.orb_range > 0:
+            tp = int(ind.orb_range * 100)
+        elif abs(ind.vwap_dist) > 1.5:
+            tp = int(abs(ind.vwap_dist) * atr * 100)
+        elif ind.is_burst and ind.burst_body > 0:
+            tp = int(ind.burst_body * 1.5 * 100)
+        else:
+            tp = int(atr * 1.5 * 100)
+
+        sl = min(sl, 300)
+        tp = max(sl + 20, min(tp, 500))
+        return sl, tp
+
+    def on_hold_action(self, ind, has_buy, has_sell, prev_signal):
+        # Time exit: 15 min max (scalping)
+        if (has_buy or has_sell) and getattr(ind, "position_age_seconds", 0) > 900:
+            return "close_buy" if has_buy else "close_sell"
+        # VWAP reached (exit per stretch reversion trades)
+        if has_buy and ind.price >= ind.vwap:
+            return "close_buy"
+        if has_sell and ind.price <= ind.vwap:
+            return "close_sell"
+        return None
+
+    def get_log_details(self, ind: Indicators) -> str:
+        trigger = "?"
+        if ind.orb_window and ind.orb_high and ind.price > ind.orb_high:
+            trigger = "ORB↑"
+        elif ind.orb_window and ind.orb_low and ind.price < ind.orb_low:
+            trigger = "ORB↓"
+        elif ind.vwap_dist > 1.5:
+            trigger = "VWAP↑"
+        elif ind.vwap_dist < -1.5:
+            trigger = "VWAP↓"
+        elif ind.is_burst:
+            trigger = f"BURST{'↑' if ind.burst_direction > 0 else '↓'}"
+
+        return (f"(TRIG:{trigger} P:{ind.price:.2f} VWAP:{ind.vwap:.2f} "
+                f"RSI:{ind.rsi_m1:.0f} ATR1:{ind.atr_m1:.2f} "
+                f"VOL:{ind.vol_now:.0f}/{ind.vol_avg:.0f} "
+                f"{'LUNCH' if ind.lunch else 'OK'})")
+
+
 class NvdaStrategy(SignalStrategy):
     name = "NVDA"
     requires_m1 = False
@@ -3658,6 +3872,7 @@ STRATEGIES = {
     "ICHIMOKU": IchimokuXauStrategy(),
     "MSFT": MsftStrategy(),
     "MSFT_PRO": MsftProStrategy(),
+    "MSFT_SCALP": MsftScalpStrategy(),
     "NVDA": NvdaStrategy(),
     "SUPER_USDJPY": SuperUsdJpyStrategy(),
     "GBPUSD": GbpUsdStrategy(),
