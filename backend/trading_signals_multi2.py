@@ -3667,7 +3667,7 @@ Le chiavi di decisions devono essere esattamente i simboli del basket."""
 
         state_changed = False
 
-        # ── uscite: chiudi se la decisione non è più nella direzione aperta ──
+        # ── uscite: chiudi solo su segnale opposto (non su HOLD) ──
         for sym in symbols:
             ob, os_ = open_by_symbol.get(sym, (False, False))
             if not (ob or os_):
@@ -3675,14 +3675,14 @@ Le chiavi di decisions devono essere esattamente i simboli del basket."""
             d = decisions.get(sym)
             want = d.get("action") if d else "HOLD"
             conf = d.get("confidence", 0.0) if d else 0.0
-            if ob and not (want == "BUY" and conf >= cfg["min_confidence"]):
-                log(trader_id, f"🔻 {self.name}: chiudo BUY {sym} (decisione={want} conf={conf:.2f})")
+            if ob and want == "SELL" and conf >= cfg["min_confidence"]:
+                log(trader_id, f"🔻 {self.name}: chiudo BUY {sym} (flip SELL conf={conf:.2f})")
                 close_position_symbol(trader_id, sym)
                 open_by_symbol[sym] = (False, False)
                 open_count -= 1
                 state_changed = True
-            elif os_ and not (want == "SELL" and conf >= cfg["min_confidence"]):
-                log(trader_id, f"🔻 {self.name}: chiudo SELL {sym} (decisione={want} conf={conf:.2f})")
+            elif os_ and want == "BUY" and conf >= cfg["min_confidence"]:
+                log(trader_id, f"🔻 {self.name}: chiudo SELL {sym} (flip BUY conf={conf:.2f})")
                 close_position_symbol(trader_id, sym)
                 open_by_symbol[sym] = (False, False)
                 open_count -= 1

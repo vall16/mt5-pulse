@@ -125,7 +125,7 @@ export class SignalResearchComponent implements OnInit {
     'AUTO': 'Regime router: rileva il regime di mercato (TREND/RANGE/TRANSITION) e delega alla strategia ottimale. TREND→SUPER logic, RANGE→Mean Reversion VWAP, TRANSITION→Session Breakout. SL/TP dinamici per regime.',
     'AUTO_VOTE': 'Confluence voting: 3 strategie votano (Trend EMA+HMA, Breakout sessione, Mean Reversion VWAP+RSI). Trade solo se 2+ votano stessa direzione. Alta selettività, meno trade ma più qualità.',
     'AUTO_REVERSAL': 'Contrarian: quando TREND e MEAN REVERSION discrepano (trend SELL + MR oversold → BUY, trend BUY + MR overbought → SELL). Fade il trend esaurito. SL stretto 1.5×ATR, time exit 30min.',
-    'MULTI_AI': 'Ragionamento intelligente su N simboli (basket): un LLM valuta ATR/regime/sessione di ogni simbolo e decide BUY/SELL/HOLD con confidenza e SL/TP, gestendo fino a max_positions (default 3) posizioni in parallelo. Senza LLM usa fallback deterministico (scoring tipo SUPER_DM).',
+    'MULTI_AI': 'Ragionamento intelligente su N simboli (basket): un LLM valuta ATR/regime/sessione di ogni simbolo e decide BUY/SELL/HOLD con confidenza e SL/TP, gestendo fino a max_positions (default 3) posizioni in parallelo. Uscita solo su flip (segnale opposto) o SL/TP broker. Senza LLM usa fallback deterministico (scoring tipo SUPER_DM).',
     'MULTI_AI_SUPER': 'MULTI_AI con snapshot ricco: EMA 9/21/50 alignment, RSI M5+M15, MACD, Bollinger position, ADX, ultimi 8 prezzi M5. Il LLM decide con confluence (min 3 indicatori allineati). Stesso basket, stessa gestione posizioni.',
   };
 

@@ -441,7 +441,7 @@ export class StrategiesGuideComponent {
     {
       name: 'MULTI_AI',
       title: 'MULTI AI — Basket multi-simbolo con LLM',
-      description: 'Strategia multi-simbolo: per ogni simbolo del basket chiede a un LLM (OpenRouter) oppure al fallback deterministico (score SUPER_DM) action BUY/SELL/HOLD, confidenza e SL/TP. Gestisce fino a max_positions posizioni in parallelo, con cache delle decisioni e uscite automatiche. Parametri JSON per-trader.',
+      description: 'Strategia multi-simbolo: per ogni simbolo del basket chiede a un LLM (OpenRouter/DashScope) oppure al fallback deterministico (score SUPER_DM) action BUY/SELL/HOLD, confidenza e SL/TP. Gestisce fino a max_positions posizioni in parallelo. Uscita solo su flip (segnale opposto con confidenza sufficiente) o SL/TP broker — non su HOLD. Parametri JSON per-trader.',
       symbols: ['XAUUSD', 'EURUSD', 'GBPUSD'],
       timeframe: 'M1 + M5 + M15',
       polling: '60 sec (Intervallo del trader)',
@@ -450,15 +450,16 @@ export class StrategiesGuideComponent {
       bestSession: 'Dipende dal basket (filtro sessioni del trader)',
       riskLevel: 'Medio',
       frequency: 'Dipende da llm_interval e dall’esito della decisione',
-      tags: ['LLM', 'Multi-Symbol', 'Portfolio', 'JSON Params', 'OpenRouter'],
+      tags: ['LLM', 'Multi-Symbol', 'Portfolio', 'JSON Params', 'OpenRouter', 'DashScope'],
       tips: [
-        'Parametri JSON: symbols, max_positions, min_confidence, llm_interval, model',
-        'Senza OPENROUTER_API_KEY usa lo score deterministico SUPER_DM (soglia 0.70)',
+        'Parametri JSON: symbols, max_positions, min_confidence, llm_interval, model, base_url',
+        'Senza API key usa lo score deterministico SUPER_DM (soglia 0.65)',
+        'Uscita solo su flip: BUY si chiude solo se arriva SELL con conf ≥ soglia (o viceversa). HOLD non chiude.',
+        'SL/TP sono gestiti dal broker: la posizione ha spazio per respirare senza essere chiusa dal churn',
         'Ogni trader ha la propria cache decisioni: puoi avere più MULTI_AI con basket diversi',
-        'La cache viene invalidata quando apri o chiudi una posizione: l’LLM può essere richiamato prima della scadenza di llm_interval',
+        'Per usare Qwen (DashScope): base_url=https://dashscope.aliyuncs.com/compatible-mode/v1, model=qwen-plus',
         'Attenzione: i punti SL/TP vengono convertiti con il point del simbolo — per FX e JPY vanno adattati',
-        'Il blocco notte 00-05 e il calendario weekend sono pensati per XAUUSD: verifica sugli altri strumenti',
-        'La compatibilità per tipo di strumento è nella tabella qui sotto'
+        'Il blocco notte 00-05 e il calendario weekend sono pensati per XAUUSD: verifica sugli altri strumenti'
       ]
     }
   ];
