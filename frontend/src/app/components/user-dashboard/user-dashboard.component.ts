@@ -80,6 +80,7 @@ export class UserDashboardComponent implements OnInit {
   { value: 'AUDJPY', label: 'AUDJPY Super' },
   { value: 'MSFT', label: 'MSFT M15' },
   { value: 'MSFT_PRO', label: 'MSFT PRO' },
+  { value: 'MSFT_SCALP', label: 'MSFT SCALP (M1)' },
   { value: 'NVDA', label: 'NVDA M15' },
   { value: 'SCALPER_M1', label: 'EURUSD Scalper M1' },
   { value: 'SESSION_BREAK', label: 'Session Break' },
