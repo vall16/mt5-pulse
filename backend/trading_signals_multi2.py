@@ -1534,7 +1534,7 @@ class MsftScalpStrategy(SignalStrategy):
         atr_m5 = compute_atr(df_m5).iloc[-2]
 
         # RSI M1
-        rsi_m1 = compute_rsi(df).iloc[-2]
+        rsi_m1 = compute_rsi(df, 14).iloc[-2]
 
         # Volume M1
         vol_avg_m1 = df["tick_volume"].rolling(20).mean().iloc[-2]
@@ -3667,6 +3667,22 @@ Le chiavi di decisions devono essere esattamente i simboli del basket."""
 
         state_changed = False
 
+        # ── Profit TP (close at profit): sovrascrive qualsiasi TP ──
+        use_profit_tp = getattr(trader, 'use_profit_tp', False)
+        profit_tp_value = getattr(trader, 'profit_tp_value', None)
+        if use_profit_tp and profit_tp_value and profit_tp_value > 0:
+            for sym in symbols:
+                ob, os_ = open_by_symbol.get(sym, (False, False))
+                if not (ob or os_):
+                    continue
+                hit = next((p for p in positions if p["symbol"] == sym and p.get("profit", 0) >= profit_tp_value), None)
+                if hit:
+                    log(trader_id, f"💰 {self.name}: Profit TP {profit_tp_value}$ raggiunto per {sym} (profit: {hit['profit']:.2f})")
+                    close_position_symbol(trader_id, sym)
+                    open_by_symbol[sym] = (False, False)
+                    open_count -= 1
+                    state_changed = True
+
         # ── uscite: chiudi solo su segnale opposto (non su HOLD) ──
         for sym in symbols:
             ob, os_ = open_by_symbol.get(sym, (False, False))
@@ -3709,6 +3725,10 @@ Le chiavi di decisions devono essere esattamente i simboli del basket."""
             tp = d.get("tp_points")
             if sl is None or tp is None:
                 sl, tp = 500, 600
+            # Con "close at profit" attivo il TP in $ gestito dal polling
+            # sostituisce il TP hard: non lo imposto sull'ordine.
+            if use_profit_tp and profit_tp_value and profit_tp_value > 0:
+                tp = None
             log(trader_id, f"🔥 {self.name}: {action} {sym} conf={conf:.2f} SL={sl} TP={tp} — {d.get('reason','')}")
             send_order_symbol(trader_id, sym, direction, sl_points=sl, tp_points=tp)
             open_by_symbol[sym] = (direction == "buy", direction == "sell")
