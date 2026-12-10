@@ -473,8 +473,18 @@
               [disabled]="!trader.use_profit_tp"
             />
             <span class="profit-tp-unit">$</span>
+            <label
+              class="checkbox-label"
+              title="Apre un solo trade senza SL/TP e lo chiude soltanto il Close at profit"
+            >
+              <input
+                type="checkbox"
+                [(ngModel)]="trader.profit_tp_single_trade"
+                [disabled]="!trader.use_profit_tp"
+              />
+              Trade unico (no SL/TP)
+            </label>
           </div>
-
           <div class="profit-tp-row">
             <label class="checkbox-label">
               <input type="checkbox" [(ngModel)]="trader.block_night_trading" />

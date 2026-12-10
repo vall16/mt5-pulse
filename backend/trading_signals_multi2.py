@@ -185,8 +185,14 @@ def send_order(trader_id: int, direction: str, volume=None, volume_multiplier=No
 
     use_profit_tp = getattr(trader, 'use_profit_tp', False)
     profit_tp_value = getattr(trader, 'profit_tp_value', None)
-    if use_profit_tp and profit_tp_value and profit_tp_value > 0:
+    profit_tp_single = getattr(trader, 'profit_tp_single_trade', False)
+    profit_mode = bool(use_profit_tp and profit_tp_value and profit_tp_value > 0)
+    if profit_mode:
         tp_points = None
+        # Modalità single trade: nessun SL hard, la posizione si chiude
+        # soltanto quando il polling raggiunge il profit target in $.
+        if profit_tp_single:
+            sl_points = None
     elif not use_signal_sl_tp:
         tp_points = effective_tp if effective_tp is not None else trader.tp
 
@@ -507,7 +513,11 @@ class SignalStrategy:
         # verrebbe saltato per tutta la durata della candela.
         use_profit_tp = getattr(trader, 'use_profit_tp', False)
         profit_tp_value = getattr(trader, 'profit_tp_value', None)
-        if use_profit_tp and profit_tp_value and profit_tp_value > 0:
+        profit_tp_single = getattr(trader, 'profit_tp_single_trade', False)
+        profit_mode = bool(use_profit_tp and profit_tp_value and profit_tp_value > 0)
+        # Single trade: un solo trade aperto, senza SL/TP, chiuso solo dal profit.
+        single_trade = profit_mode and profit_tp_single
+        if profit_mode:
             try:
                 resp = requests.get(f"{slave_url}/positions", timeout=5)
                 if resp.status_code == 200:
@@ -635,7 +645,10 @@ class SignalStrategy:
 
         # ── SL/TP effettivi per il log ──
         use_signal_sl_tp = getattr(trader, 'use_signal_sl_tp', False)
-        if use_signal_sl_tp:
+        if single_trade:
+            ind._final_sl = 0
+            ind._final_tp = 0
+        elif use_signal_sl_tp:
             ind._final_sl = int(trader.sl) if trader.sl else 0
             ind._final_tp = int(trader.tp) if trader.tp else 0
         else:
@@ -647,7 +660,11 @@ class SignalStrategy:
         log_details = self.get_log_details(ind)
         first_cycle = session.pop("first_cycle", False)
 
-        if self.buy_condition(ind) and direction_filter in ("buy", "both"):
+        if single_trade and (has_buy or has_sell):
+            # Già dentro l'unico trade consentito: nessuna nuova entrata né
+            # uscita da segnale, si attende solo la chiusura del Close at profit.
+            new_signal = "BUY" if has_buy else "SELL"
+        elif self.buy_condition(ind) and direction_filter in ("buy", "both"):
             new_signal = "BUY"
             if prev_signal != "BUY":
                 log(trader_id, f"{self.get_log_header(ind)} | {trader.name} | {symbol}")
@@ -3675,7 +3692,11 @@ Le chiavi di decisions devono essere esattamente i simboli del basket."""
         # ── Profit TP (close at profit): sovrascrive qualsiasi TP ──
         use_profit_tp = getattr(trader, 'use_profit_tp', False)
         profit_tp_value = getattr(trader, 'profit_tp_value', None)
-        if use_profit_tp and profit_tp_value and profit_tp_value > 0:
+        profit_tp_single = getattr(trader, 'profit_tp_single_trade', False)
+        profit_mode = bool(use_profit_tp and profit_tp_value and profit_tp_value > 0)
+        # Single trade: una sola posizione, senza SL/TP, chiusa solo dal profit.
+        single_trade = profit_mode and profit_tp_single
+        if profit_mode:
             for sym in symbols:
                 ob, os_ = open_by_symbol.get(sym, (False, False))
                 if not (ob or os_):
@@ -3689,29 +3710,32 @@ Le chiavi di decisions devono essere esattamente i simboli del basket."""
                     state_changed = True
 
         # ── uscite: chiudi solo su segnale opposto (non su HOLD) ──
-        for sym in symbols:
-            ob, os_ = open_by_symbol.get(sym, (False, False))
-            if not (ob or os_):
-                continue
-            d = decisions.get(sym)
-            want = d.get("action") if d else "HOLD"
-            conf = d.get("confidence", 0.0) if d else 0.0
-            if ob and want == "SELL" and conf >= cfg["min_confidence"]:
-                log(trader_id, f"🔻 {self.name}: chiudo BUY {sym} (flip SELL conf={conf:.2f})")
-                close_position_symbol(trader_id, sym)
-                open_by_symbol[sym] = (False, False)
-                open_count -= 1
-                state_changed = True
-            elif os_ and want == "BUY" and conf >= cfg["min_confidence"]:
-                log(trader_id, f"🔻 {self.name}: chiudo SELL {sym} (flip BUY conf={conf:.2f})")
-                close_position_symbol(trader_id, sym)
-                open_by_symbol[sym] = (False, False)
-                open_count -= 1
-                state_changed = True
+        # In single-trade non si esce da segnale: si attende solo il profit close.
+        if not single_trade:
+            for sym in symbols:
+                ob, os_ = open_by_symbol.get(sym, (False, False))
+                if not (ob or os_):
+                    continue
+                d = decisions.get(sym)
+                want = d.get("action") if d else "HOLD"
+                conf = d.get("confidence", 0.0) if d else 0.0
+                if ob and want == "SELL" and conf >= cfg["min_confidence"]:
+                    log(trader_id, f"🔻 {self.name}: chiudo BUY {sym} (flip SELL conf={conf:.2f})")
+                    close_position_symbol(trader_id, sym)
+                    open_by_symbol[sym] = (False, False)
+                    open_count -= 1
+                    state_changed = True
+                elif os_ and want == "BUY" and conf >= cfg["min_confidence"]:
+                    log(trader_id, f"🔻 {self.name}: chiudo SELL {sym} (flip BUY conf={conf:.2f})")
+                    close_position_symbol(trader_id, sym)
+                    open_by_symbol[sym] = (False, False)
+                    open_count -= 1
+                    state_changed = True
 
-        # ── entrate: fino a max_positions ──
+        # ── entrate: fino a max_positions (1 in single-trade) ──
+        max_positions = 1 if single_trade else cfg["max_positions"]
         for sym in symbols:
-            if open_count >= cfg["max_positions"]:
+            if open_count >= max_positions:
                 break
             d = decisions.get(sym)
             if not d:
@@ -3732,8 +3756,11 @@ Le chiavi di decisions devono essere esattamente i simboli del basket."""
                 sl, tp = 500, 600
             # Con "close at profit" attivo il TP in $ gestito dal polling
             # sostituisce il TP hard: non lo imposto sull'ordine.
-            if use_profit_tp and profit_tp_value and profit_tp_value > 0:
+            if profit_mode:
                 tp = None
+                # Single trade: niente SL hard, chiude solo il profit close.
+                if single_trade:
+                    sl = None
             log(trader_id, f"🔥 {self.name}: {action} {sym} conf={conf:.2f} SL={sl} TP={tp} — {d.get('reason','')}")
             send_order_symbol(trader_id, sym, direction, sl_points=sl, tp_points=tp)
             open_by_symbol[sym] = (direction == "buy", direction == "sell")

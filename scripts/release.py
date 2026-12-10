@@ -139,7 +139,8 @@ def healthcheck(r: Remote) -> bool:
         check=False,
         timeout=60,
     )
-    return "HEALTHY" in out
+    # Attenzione: "HEALTHY" è sottostringa di "UNHEALTHY".
+    return out.strip() == "HEALTHY"
 
 
 def wait_healthy(r: Remote, seconds: int = 60) -> bool:

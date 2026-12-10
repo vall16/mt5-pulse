@@ -59,6 +59,8 @@ export interface Trader {
   // 🆕 Profit TP locale (non salvato in DB)
   use_profit_tp?: boolean;
   profit_tp_value?: number;
+  // 🆕 Un solo trade, senza SL/TP, chiuso solo dal Close at profit
+  profit_tp_single_trade?: boolean;
 
   // 🆕 Blocco notturno (non salvato in DB)
   block_night_trading?: boolean;
