@@ -502,6 +502,23 @@ class SignalStrategy:
                 session["last_data_warn_ts"] = now_ts
             return
 
+        # ── Profit TP (close at profit): check anticipato, vale anche in attesa H1 ──
+        # Deve correre PRIMA del return H1, altrimenti su strategie H1 (es. ICHIMOKU)
+        # verrebbe saltato per tutta la durata della candela.
+        use_profit_tp = getattr(trader, 'use_profit_tp', False)
+        profit_tp_value = getattr(trader, 'profit_tp_value', None)
+        if use_profit_tp and profit_tp_value and profit_tp_value > 0:
+            try:
+                resp = requests.get(f"{slave_url}/positions", timeout=5)
+                if resp.status_code == 200:
+                    for p in resp.json():
+                        if p["symbol"] == symbol and p.get("profit", 0) >= profit_tp_value:
+                            log(trader_id, f"💰 Profit TP {profit_tp_value}$ raggiunto per {symbol} (profit: {p['profit']:.2f})")
+                            close_slave_position(trader_id)
+                            return
+            except Exception:
+                pass
+
         # ── skip H1 se candela non ancora chiusa ──
         if self.requires_h1:
             latest_h1_ts = df_h1["time"].iloc[-1]
@@ -612,18 +629,6 @@ class SignalStrategy:
         else:
             session["position_open_time"] = None
             ind.position_age_seconds = 0
-
-        # ── Profit TP check (sovrascrive qualsiasi TP) ──
-        use_profit_tp = getattr(trader, 'use_profit_tp', False)
-        profit_tp_value = getattr(trader, 'profit_tp_value', None)
-        if use_profit_tp and profit_tp_value and profit_tp_value > 0:
-            for p in positions:
-                if p["symbol"] == symbol and p.get("profit", 0) >= profit_tp_value:
-                    log(trader_id, f"💰 Profit TP {profit_tp_value}$ raggiunto per {symbol} (profit: {p['profit']:.2f})")
-                    close_slave_position(trader_id)
-                    has_buy = False
-                    has_sell = False
-                    break
 
         # ── direction filter ──
         direction_filter = getattr(trader, 'direction_filter', 'both')
