@@ -692,7 +692,7 @@ class SignalStrategy:
                     and regime != session.get("last_hold_reg")
                 )
                 if first_cycle or prev_signal != "HOLD" or regime_changed:
-                    log(trader_id, f"⏸ HOLD per {symbol} {self.get_hold_details(ind)} | {trader.name}")
+                    log(trader_id, f"⏸ HOLD per {symbol} [{self.name}] {self.get_hold_details(ind)} | {trader.name}")
                 if regime is not None:
                     session["last_hold_reg"] = regime
 
