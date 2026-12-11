@@ -864,6 +864,23 @@ class SuperXauNoCloseStrategy(SignalStrategy):
             and atr_m15_pct_prev < 0.10 and atr_m15_pct > 0.10
         )
 
+        # ── FVG — Fair Value Gap (M1, ultime 8 candele) ──
+        fvg_n = 8
+        if len(df_m1) > fvg_n + 4:
+            recent = df_m1.iloc[-(fvg_n + 2):-2]
+            price_now = df_m1["close"].iloc[-2]
+            c1_low = recent["low"].shift(2)
+            c1_high = recent["high"].shift(2)
+            c3_high = recent["high"]
+            c3_low = recent["low"]
+            # Bearish FVG sopra: gap tra c3.high e c1.low, prezzo sotto il gap
+            has_bearish_fvg_above = bool(((c1_low > c3_high) & (c3_high > price_now)).any())
+            # Bullish FVG sotto: gap tra c1.high e c3.low, prezzo sopra il gap
+            has_bullish_fvg_below = bool(((c1_high < c3_low) & (c3_low < price_now)).any())
+        else:
+            has_bearish_fvg_above = False
+            has_bullish_fvg_below = False
+
         return Indicators(
             ema_fast=ema_fast,
             ema_slow=ema_slow,
@@ -884,12 +901,16 @@ class SuperXauNoCloseStrategy(SignalStrategy):
             is_bearish_divergence=is_bearish_divergence,
             is_bullish_divergence=is_bullish_divergence,
             is_squeeze_release=is_squeeze_release,
+            has_bearish_fvg_above=has_bearish_fvg_above,
+            has_bullish_fvg_below=has_bullish_fvg_below,
         )
 
     def buy_condition(self, ind: Indicators) -> bool:
         if getattr(ind, "is_bearish_sweep", False):
             return False
         if getattr(ind, "is_bearish_divergence", False):
+            return False
+        if getattr(ind, "has_bearish_fvg_above", False):
             return False
         rsi_hi = 80 if ind.regime == "TREND" else 70
         return (
@@ -907,6 +928,8 @@ class SuperXauNoCloseStrategy(SignalStrategy):
         if getattr(ind, "is_bullish_sweep", False):
             return False
         if getattr(ind, "is_bullish_divergence", False):
+            return False
+        if getattr(ind, "has_bullish_fvg_below", False):
             return False
         rsi_lo = 25 if ind.regime == "TREND" else 30
         return (
@@ -972,6 +995,10 @@ class SuperXauNoCloseStrategy(SignalStrategy):
             flags += " DIV↑"
         if getattr(ind, "is_squeeze_release", False):
             flags += " SQUEEZE"
+        if getattr(ind, "has_bearish_fvg_above", False):
+            flags += " FVG↓"
+        elif getattr(ind, "has_bullish_fvg_below", False):
+            flags += " FVG↑"
         return f"(ATR M5: {atr:.1f} SL:{sl_dyn} TP:{tp_dyn} REG:{regime}{flags})"
 
     def get_log_header(self, ind: Indicators) -> str:
@@ -2560,6 +2587,44 @@ class SuperXauDecisionStrategy(SignalStrategy):
             trend_score = 0.0
         regime = compute_regime(atr_m15_pct, trend_score, is_spike)
 
+        # ── Filtri: sweep, divergenza, squeeze, FVG ──
+        sweep_n = 10
+        if len(df_m1) > sweep_n + 2:
+            window = df_m1.iloc[-(sweep_n + 2):-2]
+            is_bearish_sweep = bool(df_m1["high"].iloc[-2] > window["high"].max() and df_m1["close"].iloc[-2] < window["high"].max())
+            is_bullish_sweep = bool(df_m1["low"].iloc[-2] < window["low"].min() and df_m1["close"].iloc[-2] > window["low"].min())
+        else:
+            is_bearish_sweep = False
+            is_bullish_sweep = False
+
+        div_n = 6
+        if len(df_m1) > div_n + 2:
+            rsi_series = compute_rsi(df_m1, 14)
+            p_now, p_prev = df_m1["close"].iloc[-2], df_m1["close"].iloc[-2 - div_n]
+            r_now, r_prev = rsi_series.iloc[-2], rsi_series.iloc[-2 - div_n]
+            is_bearish_divergence = bool(p_now > p_prev and r_now < r_prev)
+            is_bullish_divergence = bool(p_now < p_prev and r_now > r_prev)
+        else:
+            is_bearish_divergence = False
+            is_bullish_divergence = False
+
+        atr_m15_pct_series = compute_rolling_percentile(atr_m15_series, REGIME_WINDOW)
+        atr_m15_pct_prev = atr_m15_pct_series.iloc[-3]
+        is_squeeze_release = bool(
+            pd.notna(atr_m15_pct_prev) and pd.notna(atr_m15_pct)
+            and atr_m15_pct_prev < 0.10 and atr_m15_pct > 0.10
+        )
+
+        fvg_n = 8
+        if len(df_m1) > fvg_n + 4:
+            recent = df_m1.iloc[-(fvg_n + 2):-2]
+            price_now = df_m1["close"].iloc[-2]
+            has_bearish_fvg_above = bool(((recent["low"].shift(2) > recent["high"]) & (recent["high"] > price_now)).any())
+            has_bullish_fvg_below = bool(((recent["high"].shift(2) < recent["low"]) & (recent["low"] < price_now)).any())
+        else:
+            has_bearish_fvg_above = False
+            has_bullish_fvg_below = False
+
         return Indicators(
             ema_fast=ema_fast,
             ema_slow=ema_slow,
@@ -2575,6 +2640,13 @@ class SuperXauDecisionStrategy(SignalStrategy):
             atr_m15_pct=atr_m15_pct,
             trend_score=trend_score,
             regime=regime,
+            is_bearish_sweep=is_bearish_sweep,
+            is_bullish_sweep=is_bullish_sweep,
+            is_bearish_divergence=is_bearish_divergence,
+            is_bullish_divergence=is_bullish_divergence,
+            is_squeeze_release=is_squeeze_release,
+            has_bearish_fvg_above=has_bearish_fvg_above,
+            has_bullish_fvg_below=has_bullish_fvg_below,
         )
 
     # ── Scoring ──
@@ -2682,12 +2754,24 @@ class SuperXauDecisionStrategy(SignalStrategy):
     # ── Override condizioni ──
 
     def buy_condition(self, ind: Indicators) -> bool:
+        if getattr(ind, "is_bearish_sweep", False):
+            return False
+        if getattr(ind, "is_bearish_divergence", False):
+            return False
+        if getattr(ind, "has_bearish_fvg_above", False):
+            return False
         score, _ = self._score_buy(ind)
         ind._dm_score = score
         ind._dm_breakdown = _
         return score >= self.THRESHOLD
 
     def sell_condition(self, ind: Indicators) -> bool:
+        if getattr(ind, "is_bullish_sweep", False):
+            return False
+        if getattr(ind, "is_bullish_divergence", False):
+            return False
+        if getattr(ind, "has_bullish_fvg_below", False):
+            return False
         score, _ = self._score_sell(ind)
         ind._dm_score = score
         ind._dm_breakdown = _
@@ -2734,7 +2818,22 @@ class SuperXauDecisionStrategy(SignalStrategy):
             score_str = f" SCORE:{score:.2f} [M:{bd['momentum']:.1f} T:{bd['trend']:.1f} V:{bd['volatility']:.1f} R:{bd['rsi']:.1f}]"
         else:
             score_str = ""
-        return f"(ATR:{atr:.1f} SL:{sl_dyn} TP:{tp_dyn} REG:{regime}{score_str})"
+        flags = ""
+        if getattr(ind, "is_bearish_sweep", False):
+            flags += " SWEEP↓"
+        elif getattr(ind, "is_bullish_sweep", False):
+            flags += " SWEEP↑"
+        if getattr(ind, "is_bearish_divergence", False):
+            flags += " DIV↓"
+        elif getattr(ind, "is_bullish_divergence", False):
+            flags += " DIV↑"
+        if getattr(ind, "is_squeeze_release", False):
+            flags += " SQUEEZE"
+        if getattr(ind, "has_bearish_fvg_above", False):
+            flags += " FVG↓"
+        elif getattr(ind, "has_bullish_fvg_below", False):
+            flags += " FVG↑"
+        return f"(ATR:{atr:.1f} SL:{sl_dyn} TP:{tp_dyn} REG:{regime}{score_str}{flags})"
 
 
 class SuperXauAdaptiveStrategy(SignalStrategy):
@@ -2759,6 +2858,46 @@ class SuperXauAdaptiveStrategy(SignalStrategy):
 
     def compute_indicators(self, df_m1, df_m5, df_m15, df_h1=None):
         core = compute_adaptive_indicators(df_m1, df_m5, df_m15, self.base_params, shift=2)
+
+        # ── Filtri: sweep, divergenza, squeeze, FVG ──
+        sweep_n = 10
+        if len(df_m1) > sweep_n + 2:
+            window = df_m1.iloc[-(sweep_n + 2):-2]
+            is_bearish_sweep = bool(df_m1["high"].iloc[-2] > window["high"].max() and df_m1["close"].iloc[-2] < window["high"].max())
+            is_bullish_sweep = bool(df_m1["low"].iloc[-2] < window["low"].min() and df_m1["close"].iloc[-2] > window["low"].min())
+        else:
+            is_bearish_sweep = False
+            is_bullish_sweep = False
+
+        div_n = 6
+        if len(df_m1) > div_n + 2:
+            rsi_series = compute_rsi(df_m1, 14)
+            p_now, p_prev = df_m1["close"].iloc[-2], df_m1["close"].iloc[-2 - div_n]
+            r_now, r_prev = rsi_series.iloc[-2], rsi_series.iloc[-2 - div_n]
+            is_bearish_divergence = bool(p_now > p_prev and r_now < r_prev)
+            is_bullish_divergence = bool(p_now < p_prev and r_now > r_prev)
+        else:
+            is_bearish_divergence = False
+            is_bullish_divergence = False
+
+        atr_m15_series = compute_atr(df_m15)
+        atr_m15_pct_series = compute_rolling_percentile(atr_m15_series, REGIME_WINDOW)
+        atr_m15_pct_prev = atr_m15_pct_series.iloc[-3]
+        is_squeeze_release = bool(
+            pd.notna(atr_m15_pct_prev) and pd.notna(core["atr_pct"])
+            and atr_m15_pct_prev < 0.10 and core["atr_pct"] > 0.10
+        )
+
+        fvg_n = 8
+        if len(df_m1) > fvg_n + 4:
+            recent = df_m1.iloc[-(fvg_n + 2):-2]
+            price_now = df_m1["close"].iloc[-2]
+            has_bearish_fvg_above = bool(((recent["low"].shift(2) > recent["high"]) & (recent["high"] > price_now)).any())
+            has_bullish_fvg_below = bool(((recent["high"].shift(2) < recent["low"]) & (recent["low"] < price_now)).any())
+        else:
+            has_bearish_fvg_above = False
+            has_bullish_fvg_below = False
+
         return Indicators(
             ema_fast=core["ema_fast"],
             ema_slow=core["ema_slow"],
@@ -2781,6 +2920,13 @@ class SuperXauAdaptiveStrategy(SignalStrategy):
             _adaptive_base=self.base_params,
             adaptive_override_managed=True,
             _adaptive_state=None,
+            is_bearish_sweep=is_bearish_sweep,
+            is_bullish_sweep=is_bullish_sweep,
+            is_bearish_divergence=is_bearish_divergence,
+            is_bullish_divergence=is_bullish_divergence,
+            is_squeeze_release=is_squeeze_release,
+            has_bearish_fvg_above=has_bearish_fvg_above,
+            has_bullish_fvg_below=has_bullish_fvg_below,
         )
 
     def prepare_signal_context(self, ind, session_label=None, state=None,
@@ -2859,9 +3005,21 @@ class SuperXauAdaptiveStrategy(SignalStrategy):
         return ok
 
     def buy_condition(self, ind) -> bool:
+        if getattr(ind, "is_bearish_sweep", False):
+            return False
+        if getattr(ind, "is_bearish_divergence", False):
+            return False
+        if getattr(ind, "has_bearish_fvg_above", False):
+            return False
         return self._decide(ind, "buy")
 
     def sell_condition(self, ind) -> bool:
+        if getattr(ind, "is_bullish_sweep", False):
+            return False
+        if getattr(ind, "is_bullish_divergence", False):
+            return False
+        if getattr(ind, "has_bullish_fvg_below", False):
+            return False
         return self._decide(ind, "sell")
 
     def reverse_on_buy(self, has_sell: bool) -> bool:
@@ -2906,6 +3064,20 @@ class SuperXauAdaptiveStrategy(SignalStrategy):
             )
         if getattr(ind, "_adaptive_agent_params", None):
             parts.append("ADAPT")
+        if getattr(ind, "is_bearish_sweep", False):
+            parts.append("SWEEP↓")
+        elif getattr(ind, "is_bullish_sweep", False):
+            parts.append("SWEEP↑")
+        if getattr(ind, "is_bearish_divergence", False):
+            parts.append("DIV↓")
+        elif getattr(ind, "is_bullish_divergence", False):
+            parts.append("DIV↑")
+        if getattr(ind, "is_squeeze_release", False):
+            parts.append("SQUEEZE")
+        if getattr(ind, "has_bearish_fvg_above", False):
+            parts.append("FVG↓")
+        elif getattr(ind, "has_bullish_fvg_below", False):
+            parts.append("FVG↑")
         return "(" + " ".join(parts) + ")"
 
 

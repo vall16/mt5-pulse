@@ -83,7 +83,7 @@ class Trader(BaseModel):
 
     # 🆕 Profit TP locale (non salvato in DB)
     use_profit_tp: bool = False
-    profit_tp_value: Optional[float] = None
+    profit_tp_value: float = 5.0
     # 🆕 Con "close at profit" attivo: apre un solo trade senza SL/TP
     # e lo lascia chiudere solo dal profit close.
     profit_tp_single_trade: bool = False
