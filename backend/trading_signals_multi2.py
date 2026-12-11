@@ -827,6 +827,21 @@ class SuperXauNoCloseStrategy(SignalStrategy):
             trend_score = 0.0
         regime = compute_regime(atr_m15_pct, trend_score, is_spike)
 
+        # ── Liquidity sweep (M1, candela chiusa) ──
+        sweep_n = 10
+        if len(df_m1) > sweep_n + 2:
+            window = df_m1.iloc[-(sweep_n + 2):-2]
+            recent_high = window["high"].max()
+            recent_low = window["low"].min()
+            c_high = df_m1["high"].iloc[-2]
+            c_low = df_m1["low"].iloc[-2]
+            c_close = df_m1["close"].iloc[-2]
+            is_bearish_sweep = bool(c_high > recent_high and c_close < recent_high)
+            is_bullish_sweep = bool(c_low < recent_low and c_close > recent_low)
+        else:
+            is_bearish_sweep = False
+            is_bullish_sweep = False
+
         return Indicators(
             ema_fast=ema_fast,
             ema_slow=ema_slow,
@@ -842,9 +857,13 @@ class SuperXauNoCloseStrategy(SignalStrategy):
             atr_m15_pct=atr_m15_pct,
             trend_score=trend_score,
             regime=regime,
+            is_bearish_sweep=is_bearish_sweep,
+            is_bullish_sweep=is_bullish_sweep,
         )
 
     def buy_condition(self, ind: Indicators) -> bool:
+        if getattr(ind, "is_bearish_sweep", False):
+            return False
         rsi_hi = 80 if ind.regime == "TREND" else 70
         return (
             ind.ema_fast > ind.ema_slow
@@ -858,6 +877,8 @@ class SuperXauNoCloseStrategy(SignalStrategy):
         )
 
     def sell_condition(self, ind: Indicators) -> bool:
+        if getattr(ind, "is_bullish_sweep", False):
+            return False
         rsi_lo = 25 if ind.regime == "TREND" else 30
         return (
             ind.ema_fast < ind.ema_slow
@@ -906,7 +927,12 @@ class SuperXauNoCloseStrategy(SignalStrategy):
                 tp_dyn = max(sl_dyn + 100, min(int(atr * tp_f * 100), 3000))
             else:
                 sl_dyn, tp_dyn = 0, 0
-        return f"(ATR M5: {atr:.1f} SL:{sl_dyn} TP:{tp_dyn} REG:{regime})"
+        sweep = ""
+        if getattr(ind, "is_bearish_sweep", False):
+            sweep = " SWEEP↓"
+        elif getattr(ind, "is_bullish_sweep", False):
+            sweep = " SWEEP↑"
+        return f"(ATR M5: {atr:.1f} SL:{sl_dyn} TP:{tp_dyn} REG:{regime}{sweep})"
 
     def get_log_header(self, ind: Indicators) -> str:
         details = self.get_log_details(ind)
