@@ -1261,39 +1261,33 @@ class MsftStrategy(SignalStrategy):
     def compute_indicators(self, df_m1, df_m5, df_m15, df_h1=None):
         df = df_m5
 
-        # ATR M5
-        prev_close = df["close"].shift(1)
-        tr = df.apply(lambda r: max(
-            r["high"] - r["low"],
-            abs(r["high"] - prev_close[r.name]) if pd.notna(prev_close[r.name]) else r["high"] - r["low"],
-            abs(r["low"] - prev_close[r.name]) if pd.notna(prev_close[r.name]) else r["high"] - r["low"],
-        ), axis=1)
-        atr_m5 = tr.rolling(14).mean().iloc[-1]
+        # ATR M5 (candela chiusa)
+        atr_m5 = compute_atr(df, 14).iloc[-2]
 
         # Volume
-        volume_avg = df["tick_volume"].rolling(20).mean().iloc[-1]
-        volume_now = df["tick_volume"].iloc[-1]
+        volume_avg = df["tick_volume"].rolling(20).mean().iloc[-2]
+        volume_now = df["tick_volume"].iloc[-2]
 
         # HMA slope su 3 candele (15 min)
         hma_series = compute_hma(df)
-        hma_slope = hma_series.iloc[-1] - hma_series.iloc[-4]
+        hma_slope = hma_series.iloc[-2] - hma_series.iloc[-5]
 
         # Spike detection
-        candle_body = abs(df["close"].iloc[-1] - df["open"].iloc[-1])
+        candle_body = abs(df["close"].iloc[-2] - df["open"].iloc[-2])
         is_spike = candle_body > atr_m5 * 3 if atr_m5 > 0 else False
 
         # Trend macro M15
-        ema20_m15 = compute_ema(df_m15, 20).iloc[-1]
-        price_m15 = df_m15["close"].iloc[-1]
+        ema20_m15 = compute_ema(df_m15, 20).iloc[-2]
+        price_m15 = df_m15["close"].iloc[-2]
         trend_macro_up = price_m15 > ema20_m15
 
         # US market session
         us_open = self._is_us_market_open()
 
         return Indicators(
-            ema_short=compute_ema(df, 5).iloc[-1],
-            ema_long=compute_ema(df, 15).iloc[-1],
-            rsi=compute_rsi(df, 14).iloc[-1],
+            ema_short=compute_ema(df, 5).iloc[-2],
+            ema_long=compute_ema(df, 15).iloc[-2],
+            rsi=compute_rsi(df, 14).iloc[-2],
             hma_slope=hma_slope,
             volume_ok=volume_now > volume_avg * 1.2 if volume_avg > 0 else True,
             atr_m5=atr_m5,
