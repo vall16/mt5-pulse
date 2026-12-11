@@ -22,7 +22,12 @@ def compute_macd(df, fast=12, slow=26, signal=9):
     return macd, macd_signal
 
 def compute_atr(df, period=14):
-    tr = df['high'] - df['low']
+    prev_close = df['close'].shift()
+    tr = pd.concat([
+        df['high'] - df['low'],
+        (df['high'] - prev_close).abs(),
+        (df['low'] - prev_close).abs(),
+    ], axis=1).max(axis=1)
     atr = tr.rolling(period).mean()
     return atr
 
@@ -32,9 +37,7 @@ def compute_rolling_percentile(series, window):
     Usa solo dati passati/attuali (nessun lookahead).
     Ritorna NaN finché la finestra non è piena.
     """
-    def _pct(x):
-        return float(np.mean(x <= x[-1]))
-    return series.rolling(window).apply(_pct, raw=True)
+    return series.rolling(window).rank(pct=True)
 def compute_bollinger(df, period=20, num_std=2):
     """
     Calcola le Bollinger Bands.
