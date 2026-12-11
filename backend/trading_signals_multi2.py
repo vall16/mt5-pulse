@@ -842,6 +842,28 @@ class SuperXauNoCloseStrategy(SignalStrategy):
             is_bearish_sweep = False
             is_bullish_sweep = False
 
+        # ── Divergenza RSI (M1, confronto 6 candele fa) ──
+        div_lookback = 6
+        if len(df_m1) > div_lookback + 2:
+            rsi_series = compute_rsi(df_m1, 14)
+            price_now = df_m1["close"].iloc[-2]
+            price_prev = df_m1["close"].iloc[-2 - div_lookback]
+            rsi_now = rsi_series.iloc[-2]
+            rsi_prev = rsi_series.iloc[-2 - div_lookback]
+            is_bearish_divergence = bool(price_now > price_prev and rsi_now < rsi_prev)
+            is_bullish_divergence = bool(price_now < price_prev and rsi_now > rsi_prev)
+        else:
+            is_bearish_divergence = False
+            is_bullish_divergence = False
+
+        # ── Volatility squeeze release (ATR M15 percentile) ──
+        atr_m15_pct_series = compute_rolling_percentile(atr_m15_series, REGIME_WINDOW)
+        atr_m15_pct_prev = atr_m15_pct_series.iloc[-3]
+        is_squeeze_release = bool(
+            pd.notna(atr_m15_pct_prev) and pd.notna(atr_m15_pct)
+            and atr_m15_pct_prev < 0.10 and atr_m15_pct > 0.10
+        )
+
         return Indicators(
             ema_fast=ema_fast,
             ema_slow=ema_slow,
@@ -859,10 +881,15 @@ class SuperXauNoCloseStrategy(SignalStrategy):
             regime=regime,
             is_bearish_sweep=is_bearish_sweep,
             is_bullish_sweep=is_bullish_sweep,
+            is_bearish_divergence=is_bearish_divergence,
+            is_bullish_divergence=is_bullish_divergence,
+            is_squeeze_release=is_squeeze_release,
         )
 
     def buy_condition(self, ind: Indicators) -> bool:
         if getattr(ind, "is_bearish_sweep", False):
+            return False
+        if getattr(ind, "is_bearish_divergence", False):
             return False
         rsi_hi = 80 if ind.regime == "TREND" else 70
         return (
@@ -878,6 +905,8 @@ class SuperXauNoCloseStrategy(SignalStrategy):
 
     def sell_condition(self, ind: Indicators) -> bool:
         if getattr(ind, "is_bullish_sweep", False):
+            return False
+        if getattr(ind, "is_bullish_divergence", False):
             return False
         rsi_lo = 25 if ind.regime == "TREND" else 30
         return (
@@ -909,6 +938,9 @@ class SuperXauNoCloseStrategy(SignalStrategy):
             sl_f, tp_f = 2.0, 3.0
         else:
             sl_f, tp_f = 1.5, 2.2
+        # Squeeze release: TP più ampio (movimento più grande atteso)
+        if getattr(ind, "is_squeeze_release", False):
+            tp_f += 0.5
         sl = int(atr * sl_f * 100)
         tp = int(atr * tp_f * 100)
         sl = max(500, min(sl, 2000))
@@ -923,16 +955,24 @@ class SuperXauNoCloseStrategy(SignalStrategy):
         if sl_dyn is None:
             if atr > 0:
                 sl_f, tp_f = (2.0, 3.0) if regime == "TREND" else (1.5, 2.2)
+                if getattr(ind, "is_squeeze_release", False):
+                    tp_f += 0.5
                 sl_dyn = max(500, min(int(atr * sl_f * 100), 2000))
                 tp_dyn = max(sl_dyn + 100, min(int(atr * tp_f * 100), 3000))
             else:
                 sl_dyn, tp_dyn = 0, 0
-        sweep = ""
+        flags = ""
         if getattr(ind, "is_bearish_sweep", False):
-            sweep = " SWEEP↓"
+            flags += " SWEEP↓"
         elif getattr(ind, "is_bullish_sweep", False):
-            sweep = " SWEEP↑"
-        return f"(ATR M5: {atr:.1f} SL:{sl_dyn} TP:{tp_dyn} REG:{regime}{sweep})"
+            flags += " SWEEP↑"
+        if getattr(ind, "is_bearish_divergence", False):
+            flags += " DIV↓"
+        elif getattr(ind, "is_bullish_divergence", False):
+            flags += " DIV↑"
+        if getattr(ind, "is_squeeze_release", False):
+            flags += " SQUEEZE"
+        return f"(ATR M5: {atr:.1f} SL:{sl_dyn} TP:{tp_dyn} REG:{regime}{flags})"
 
     def get_log_header(self, ind: Indicators) -> str:
         details = self.get_log_details(ind)
@@ -1310,6 +1350,20 @@ class MsftStrategy(SignalStrategy):
         # US market session
         us_open = self._is_us_market_open()
 
+        # Divergenza RSI (M5, confronto 3 candele fa)
+        div_n = 3
+        if len(df) > div_n + 2:
+            rsi_series = compute_rsi(df, 14)
+            p_now = df["close"].iloc[-2]
+            p_prev = df["close"].iloc[-2 - div_n]
+            r_now = rsi_series.iloc[-2]
+            r_prev = rsi_series.iloc[-2 - div_n]
+            is_bearish_div = bool(p_now > p_prev and r_now < r_prev)
+            is_bullish_div = bool(p_now < p_prev and r_now > r_prev)
+        else:
+            is_bearish_div = False
+            is_bullish_div = False
+
         return Indicators(
             ema_short=compute_ema(df, 5).iloc[-2],
             ema_long=compute_ema(df, 15).iloc[-2],
@@ -1320,9 +1374,13 @@ class MsftStrategy(SignalStrategy):
             is_spike=is_spike,
             trend_macro_up=trend_macro_up,
             us_market_open=us_open,
+            is_bearish_divergence=is_bearish_div,
+            is_bullish_divergence=is_bullish_div,
         )
 
     def buy_condition(self, ind: Indicators) -> bool:
+        if getattr(ind, "is_bearish_divergence", False):
+            return False
         return (
             ind.us_market_open
             and not ind.is_spike
@@ -1334,6 +1392,8 @@ class MsftStrategy(SignalStrategy):
         )
 
     def sell_condition(self, ind: Indicators) -> bool:
+        if getattr(ind, "is_bullish_divergence", False):
+            return False
         return (
             ind.us_market_open
             and not ind.is_spike
@@ -1360,7 +1420,12 @@ class MsftStrategy(SignalStrategy):
 
     def get_log_details(self, ind: Indicators) -> str:
         atr = getattr(ind, "atr_m5", 0)
-        return f"(EMA5:{ind.ema_short:.2f} EMA15:{ind.ema_long:.2f} RSI:{ind.rsi:.1f} ATR:{atr:.2f} US:{'✓' if ind.us_market_open else '✗'})"
+        div = ""
+        if getattr(ind, "is_bearish_divergence", False):
+            div = " DIV↓"
+        elif getattr(ind, "is_bullish_divergence", False):
+            div = " DIV↑"
+        return f"(EMA5:{ind.ema_short:.2f} EMA15:{ind.ema_long:.2f} RSI:{ind.rsi:.1f} ATR:{atr:.2f} US:{'✓' if ind.us_market_open else '✗'}{div})"
 
     def reverse_on_buy(self, has_sell: bool) -> bool:
         return False
