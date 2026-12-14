@@ -45,9 +45,30 @@ Se la condizione ATR **non è soddisfatta**, la strategia non fa override e veng
 
 ---
 
+## Volatility Targeting (sizing adattivo)
+
+Flag per-trader: `use_vol_targeting` (default off, non salvato in DB).
+
+Quando attivo, il lot viene scalato inversamente all'ATR corrente rispetto alla media 20 candele:
+
+```
+vol_factor = atr_media_20 / atr_corrente
+lot_effettivo = lot_base × clamp(vol_factor, 0.25, 1.5)
+```
+
+- ATR corrente 2× media → lot dimezzato (0.5×)
+- ATR corrente 0.5× media → lot aumentato (clamp 1.5×)
+- Usa ATR M5 se disponibile, altrimenti ATR M1
+- Se SUPER_ADAPTIVE è attivo, il suo `_volume_multiplier` sovrascrive (più specifico)
+
+**Dove:** `SignalStrategy.run()` in `trading_signals_multi2.py`, dopo `compute_indicators`.
+
+---
+
 ## Dove vedere nel codice
 
 - File: `backend/trading_signals_multi2.py`
 - `send_order()` — logica priorità SL/TP con toggle `use_signal_sl_tp`
 - `get_dynamic_sl_tp()` — implementato in ogni strategia
 - `run()` — calcolo e salvataggio `effective_sl`/`effective_tp` a ogni ciclo
+- `run()` — vol targeting: calcolo `ind._volume_multiplier` se `use_vol_targeting` attivo

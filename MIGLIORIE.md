@@ -219,3 +219,40 @@ Il FE lo carica al ngOnInit e popola il dropdown dinamicamente.
 | 7 | **#6 `is_market_open` per simbolo** | bassa | medio | Condizionale: solo se entrano nuove asset class. |
 
 **Nota:** il documento originale classificava la #4 come "alta solo se la rete non è isolata". Anche in caso di rete isolata resta la miglioria con il miglior rapporto rischio coperto / sforzo, quindi andrebbe fatta comunque.
+
+---
+
+## Implementato 2026-12-14
+
+### Session filter FX (07:00-20:00 UTC)
+
+**Strategie colpite:** SUPER_USDJPY, GBPUSD, GBPJPY, AUDJPY
+
+**Cosa:** aggiunto `_in_session()` che blocca i segnali fuori dalla finestra 07:00-20:00 UTC (London + NY). In Asia (00:00-07:00) lo spread è 2-3× più largo e il volume basso → i segnali EMA/MACD sono rumore.
+
+**Dove:** `buy_condition` e `sell_condition` di ciascuna strategia, prima riga: `if not self._in_session(): return False`.
+
+### MSFT_SCALP — Regime routing
+
+**Cosa:** la strategia ora usa ADX M5 + EMA50 M15 per classificare il regime e filtrare i trigger:
+
+| Regime | Trend bias | Trigger attivi |
+|--------|-----------|----------------|
+| TREND | BULL (prezzo > EMA50 M15) | ORB↑ + Burst↑ (niente VWAP stretch) |
+| TREND | BEAR (prezzo < EMA50 M15) | ORB↓ + Burst↓ (niente VWAP stretch) |
+| RANGE | — | Solo VWAP stretch reversion (niente breakout/burst) |
+
+- ADX M5 > 20 → TREND, altrimenti RANGE
+- SL/TP adattivi: TREND = 1.5×ATR (cap 400/600), RANGE = 0.75×ATR (cap 300/500)
+- `requires_m15` cambiato da False a True (serve EMA50 M15)
+- Rimosso l'exit VWAP da `on_hold_action` (chiudeva subito le posizioni ORB/burst)
+
+**Dove:** `MsftScalpStrategy` in `trading_signals_multi2.py`.
+
+### Volatility Targeting globale
+
+**Cosa:** flag `use_vol_targeting` per-trader (default off). Quando attivo, scala il lot inversamente all'ATR corrente: `lot × (atr_media_20 / atr_now)`, clamp [0.25×, 1.5×].
+
+**Effetto:** in vol alta il lot si riduce automaticamente (meno rischio per trade), in vol bassa aumenta (miglior utilizzo del capitale). Non filtra segnali, modifica solo il sizing.
+
+**Dove:** `SignalStrategy.run()` dopo `compute_indicators`. Documentato in `SL_TP_LOGICA.md`.
