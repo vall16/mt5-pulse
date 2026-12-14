@@ -60,7 +60,12 @@ def compute_bollinger(df, period=20, num_std=2):
 
 def wma(series, n):
     weights = np.arange(1, n + 1, dtype=float)
-    return series.rolling(n).apply(lambda x: np.dot(x, weights) / weights.sum(), raw=True)
+    weights /= weights.sum()
+    vals = series.values
+    result = np.full(len(vals), np.nan)
+    if len(vals) >= n:
+        result[n - 1:] = np.convolve(vals, weights[::-1], mode='valid')
+    return pd.Series(result, index=series.index)
 
 def compute_hma(df, period=16):
     """

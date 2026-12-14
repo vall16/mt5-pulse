@@ -6,6 +6,7 @@ import re
 import json
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from pydantic import BaseModel
 from dotenv import load_dotenv
@@ -495,11 +496,28 @@ class SignalStrategy:
         #     log(trader_id, f"📰 News filter: {reason} — trading saltato")
         #     return
 
-        # ── fetch dati ──
-        df_m1 = get_data(symbol, 1, 100, slave_url) if self.requires_m1 else None
-        df_m5 = get_data(symbol, 5, 100, slave_url) if self.requires_m5 else None
-        df_m15 = get_data(symbol, 15, 300, slave_url) if self.requires_m15 else None
-        df_h1 = get_data(symbol, 16385, 120, slave_url) if self.requires_h1 else None
+        # ── fetch dati (parallelo) ──
+        fetch_tasks = {}
+        if self.requires_m1:
+            fetch_tasks['m1'] = (symbol, 1, 100, slave_url)
+        if self.requires_m5:
+            fetch_tasks['m5'] = (symbol, 5, 100, slave_url)
+        if self.requires_m15:
+            fetch_tasks['m15'] = (symbol, 15, 300, slave_url)
+        if self.requires_h1:
+            fetch_tasks['h1'] = (symbol, 16385, 120, slave_url)
+
+        fetch_results = {}
+        if fetch_tasks:
+            with ThreadPoolExecutor(max_workers=len(fetch_tasks)) as pool:
+                futures = {k: pool.submit(get_data, *args) for k, args in fetch_tasks.items()}
+                for k, f in futures.items():
+                    fetch_results[k] = f.result()
+
+        df_m1 = fetch_results.get('m1')
+        df_m5 = fetch_results.get('m5')
+        df_m15 = fetch_results.get('m15')
+        df_h1 = fetch_results.get('h1')
 
         missing = []
         if self.requires_m1 and (df_m1 is None or df_m1.empty):
@@ -3700,9 +3718,13 @@ class MultiSymbolAI(SignalStrategy):
     # ── snapshot mercato per simbolo ──
     def _snapshot(self, symbol, slave_url):
         try:
-            df_m1 = get_data(symbol, 1, 100, slave_url)
-            df_m5 = get_data(symbol, 5, 100, slave_url)
-            df_m15 = get_data(symbol, 15, 300, slave_url)
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                f_m1 = pool.submit(get_data, symbol, 1, 100, slave_url)
+                f_m5 = pool.submit(get_data, symbol, 5, 100, slave_url)
+                f_m15 = pool.submit(get_data, symbol, 15, 300, slave_url)
+                df_m1 = f_m1.result()
+                df_m5 = f_m5.result()
+                df_m15 = f_m15.result()
             if df_m5 is None or df_m5.empty:
                 return {"symbol": symbol, "ok": False, "error": "Nessun dato M5"}
             atr_m5 = self._sf(compute_atr(df_m5))
