@@ -1992,6 +1992,11 @@ class SuperUsdJpyStrategy(SignalStrategy):
     requires_m5 = True
     requires_m15 = True
 
+    def _in_session(self) -> bool:
+        """Trade solo 07:00-20:00 UTC (London+NY)."""
+        h = datetime.now(ZoneInfo("UTC")).hour
+        return 7 <= h < 20
+
     def compute_indicators(self, df_m1, df_m5, df_m15, df_h1=None):
         ema_fast = compute_ema(df_m1, 9).iloc[-2]
         ema_slow = compute_ema(df_m1, 21).iloc[-2]
@@ -2029,6 +2034,8 @@ class SuperUsdJpyStrategy(SignalStrategy):
         )
 
     def buy_condition(self, ind: Indicators) -> bool:
+        if not self._in_session():
+            return False
         return (
             ind.ema_fast > ind.ema_slow
             and ind.macd > ind.macd_sig
@@ -2040,6 +2047,8 @@ class SuperUsdJpyStrategy(SignalStrategy):
         )
 
     def sell_condition(self, ind: Indicators) -> bool:
+        if not self._in_session():
+            return False
         return (
             ind.ema_fast < ind.ema_slow
             and ind.macd < ind.macd_sig
@@ -2075,6 +2084,10 @@ class GbpUsdStrategy(SignalStrategy):
     requires_m5 = True
     requires_m15 = True
 
+    def _in_session(self) -> bool:
+        h = datetime.now(ZoneInfo("UTC")).hour
+        return 7 <= h < 20
+
     def compute_indicators(self, df_m1, df_m5, df_m15, df_h1=None):
         ema_fast = compute_ema(df_m1, 9).iloc[-2]
         ema_slow = compute_ema(df_m1, 21).iloc[-2]
@@ -2112,6 +2125,8 @@ class GbpUsdStrategy(SignalStrategy):
         )
 
     def buy_condition(self, ind: Indicators) -> bool:
+        if not self._in_session():
+            return False
         return (
             ind.ema_fast > ind.ema_slow
             and ind.macd > ind.macd_sig
@@ -2123,6 +2138,8 @@ class GbpUsdStrategy(SignalStrategy):
         )
 
     def sell_condition(self, ind: Indicators) -> bool:
+        if not self._in_session():
+            return False
         return (
             ind.ema_fast < ind.ema_slow
             and ind.macd < ind.macd_sig
@@ -2158,6 +2175,10 @@ class GbpJpyStrategy(SignalStrategy):
     requires_m5 = True
     requires_m15 = True
 
+    def _in_session(self) -> bool:
+        h = datetime.now(ZoneInfo("UTC")).hour
+        return 7 <= h < 20
+
     def compute_indicators(self, df_m1, df_m5, df_m15, df_h1=None):
         ema_fast = compute_ema(df_m1, 9).iloc[-2]
         ema_slow = compute_ema(df_m1, 21).iloc[-2]
@@ -2195,6 +2216,8 @@ class GbpJpyStrategy(SignalStrategy):
         )
 
     def buy_condition(self, ind: Indicators) -> bool:
+        if not self._in_session():
+            return False
         return (
             ind.ema_fast > ind.ema_slow
             and ind.macd > ind.macd_sig
@@ -2206,6 +2229,8 @@ class GbpJpyStrategy(SignalStrategy):
         )
 
     def sell_condition(self, ind: Indicators) -> bool:
+        if not self._in_session():
+            return False
         return (
             ind.ema_fast < ind.ema_slow
             and ind.macd < ind.macd_sig
@@ -2241,6 +2266,10 @@ class AudJpyStrategy(SignalStrategy):
     requires_m5 = True
     requires_m15 = True
 
+    def _in_session(self) -> bool:
+        h = datetime.now(ZoneInfo("UTC")).hour
+        return 7 <= h < 20
+
     def compute_indicators(self, df_m1, df_m5, df_m15, df_h1=None):
         ema_fast = compute_ema(df_m1, 9).iloc[-2]
         ema_slow = compute_ema(df_m1, 21).iloc[-2]
@@ -2278,6 +2307,8 @@ class AudJpyStrategy(SignalStrategy):
         )
 
     def buy_condition(self, ind: Indicators) -> bool:
+        if not self._in_session():
+            return False
         return (
             ind.ema_fast > ind.ema_slow
             and ind.macd > ind.macd_sig
@@ -2289,6 +2320,8 @@ class AudJpyStrategy(SignalStrategy):
         )
 
     def sell_condition(self, ind: Indicators) -> bool:
+        if not self._in_session():
+            return False
         return (
             ind.ema_fast < ind.ema_slow
             and ind.macd < ind.macd_sig
