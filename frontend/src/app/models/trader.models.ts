@@ -62,6 +62,9 @@ export interface Trader {
   // 🆕 Un solo trade, senza SL/TP, chiuso solo dal Close at profit
   profit_tp_single_trade?: boolean;
 
+  // 🆕 Volatility targeting (non salvato in DB)
+  use_vol_targeting?: boolean;
+
   // 🆕 Blocco notturno (non salvato in DB)
   block_night_trading?: boolean;
 

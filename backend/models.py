@@ -88,6 +88,9 @@ class Trader(BaseModel):
     # e lo lascia chiudere solo dal profit close.
     profit_tp_single_trade: bool = False
 
+    # 🆕 Volatility targeting: scala il lot inversamente all'ATR corrente
+    use_vol_targeting: bool = False
+
     # 🆕 Blocco notturno
     block_night_trading: bool = False
 

@@ -573,6 +573,17 @@ class SignalStrategy:
         # ── indicatori ──
         ind = self.compute_indicators(df_m1, df_m5, df_m15, df_h1=df_h1)
 
+        # ── Volatility targeting: scala il lot inversamente all'ATR corrente ──
+        if getattr(trader, 'use_vol_targeting', False):
+            atr_now = getattr(ind, 'atr_m5', None) or getattr(ind, 'atr_m5_val', None) or getattr(ind, 'atr_m1', None)
+            df_atr = df_m5 if (getattr(ind, 'atr_m5', None) or getattr(ind, 'atr_m5_val', None)) and df_m5 is not None else df_m1
+            if atr_now and atr_now > 0 and df_atr is not None and len(df_atr) >= 20:
+                atr_series = compute_atr(df_atr)
+                atr_avg = atr_series.rolling(20).mean().iloc[-2]
+                if atr_avg and atr_avg > 0:
+                    vol_factor = atr_avg / atr_now
+                    ind._volume_multiplier = max(0.25, min(1.5, vol_factor))
+
         # ── SUPER_ADAPTIVE: contesto per-trader (sessione/regime/agente/sizing) ──
         if getattr(self, "backtest_custom_indicators", False):
             agent = adaptive_routes.get_agent(trader_id)

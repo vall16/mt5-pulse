@@ -491,6 +491,12 @@
               🌙 Blocco notturno (00:00-05:00)
             </label>
           </div>
+          <div class="profit-tp-row">
+            <label class="checkbox-label" title="Scala il lot inversamente all'ATR: vol alta → lot ridotto, vol bassa → lot aumentato (clamp 0.25×-1.5×)">
+              <input type="checkbox" [(ngModel)]="trader.use_vol_targeting" />
+              📊 Volatility targeting
+            </label>
+          </div>
 
           <div class="profit-tp-row">
             <label class="checkbox-label">
