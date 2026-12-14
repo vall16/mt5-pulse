@@ -145,6 +145,17 @@ def fetch_closed_deals_profit(slave_url: str, symbol: str, days: int = 30) -> di
     return profit_map
 
 
+def compute_atr_m5(df_m5: pd.DataFrame) -> float:
+    """ATR(14) su M5, candela chiusa (iloc[-2])."""
+    prev_close = df_m5["close"].shift(1)
+    tr = pd.concat([
+        df_m5["high"] - df_m5["low"],
+        (df_m5["high"] - prev_close).abs(),
+        (df_m5["low"] - prev_close).abs()
+    ], axis=1).max(axis=1)
+    return tr.rolling(14).mean().iloc[-2]
+
+
 # ─────────────────────── SEND ORDER (unified) ───────────────────────
 
 def send_order(trader_id: int, direction: str, volume=None, volume_multiplier=None):
@@ -791,8 +802,9 @@ class SuperXauNoCloseStrategy(SignalStrategy):
         rsi_m1 = compute_rsi(df_m1, 14).iloc[-2]
         macd, macd_sig = compute_macd(df_m1)
 
-        hma_m5 = compute_hma(df_m5).iloc[-2]
-        hma_m5_prev = compute_hma(df_m5).iloc[-3]
+        hma_series = compute_hma(df_m5)
+        hma_m5 = hma_series.iloc[-2]
+        hma_m5_prev = hma_series.iloc[-3]
 
         ema_m15_series = compute_ema(df_m15, 50)
         ema_m15 = ema_m15_series.iloc[-2]
@@ -807,14 +819,7 @@ class SuperXauNoCloseStrategy(SignalStrategy):
         is_spike = candle_body > (atr * 4)
 
         # ATR M5
-        df_m5_tmp = df_m5.copy()
-        df_m5_tmp["prev_close"] = df_m5_tmp["close"].shift(1)
-        df_m5_tmp["tr"] = df_m5_tmp.apply(lambda r: max(
-            r["high"] - r["low"],
-            abs(r["high"] - r["prev_close"]),
-            abs(r["low"] - r["prev_close"])
-        ), axis=1)
-        atr_m5_val = df_m5_tmp["tr"].rolling(14).mean().iloc[-2]
+        atr_m5_val = compute_atr_m5(df_m5)
 
         # ── Regime di volatilità (percentile ATR M15 + direzione EMA50) ──
         atr_m15_series = compute_atr(df_m15)
@@ -1033,8 +1038,9 @@ class SuperXauLiveStrategy(SignalStrategy):
         rsi_m1 = compute_rsi(df_m1, 14).iloc[-1]
         macd, macd_sig = compute_macd(df_m1)
 
-        hma_m5 = compute_hma(df_m5).iloc[-1]
-        hma_m5_prev = compute_hma(df_m5).iloc[-2]
+        hma_series = compute_hma(df_m5)
+        hma_m5 = hma_series.iloc[-1]
+        hma_m5_prev = hma_series.iloc[-2]
 
         ema_m15 = compute_ema(df_m15, 50).iloc[-1]
         price_m15 = df_m15["close"].iloc[-1]
@@ -1047,14 +1053,7 @@ class SuperXauLiveStrategy(SignalStrategy):
         is_spike = candle_body > (atr * 3)
 
         # ATR M5 (per SL/TP) — usa l'ultima candela M5 chiusa
-        df_m5_tmp = df_m5.copy()
-        df_m5_tmp["prev_close"] = df_m5_tmp["close"].shift(1)
-        df_m5_tmp["tr"] = df_m5_tmp.apply(lambda r: max(
-            r["high"] - r["low"],
-            abs(r["high"] - r["prev_close"]),
-            abs(r["low"] - r["prev_close"])
-        ), axis=1)
-        atr_m5_val = df_m5_tmp["tr"].rolling(14).mean().iloc[-2]
+        atr_m5_val = compute_atr_m5(df_m5)
 
         return Indicators(
             ema_fast=ema_fast,
@@ -1208,8 +1207,9 @@ class SuperXauProStrategy(SignalStrategy):
         macd, macd_sig = compute_macd(df_m1)
 
         # ── M5 ──
-        hma_m5 = compute_hma(df_m5).iloc[-2]
-        hma_m5_prev = compute_hma(df_m5).iloc[-3]
+        hma_series = compute_hma(df_m5)
+        hma_m5 = hma_series.iloc[-2]
+        hma_m5_prev = hma_series.iloc[-3]
 
         # ── M15: EMA200 macro trend filter (vs SUPER che usa EMA50) ──
         ema_m15_200 = compute_ema(df_m15, 200).iloc[-2]
@@ -1230,14 +1230,7 @@ class SuperXauProStrategy(SignalStrategy):
         is_spike = candle_body > (atr * 3)
 
         # ── ATR M5 per SL/TP ──
-        df_m5_tmp = df_m5.copy()
-        df_m5_tmp["prev_close"] = df_m5_tmp["close"].shift(1)
-        df_m5_tmp["tr"] = df_m5_tmp.apply(lambda r: max(
-            r["high"] - r["low"],
-            abs(r["high"] - r["prev_close"]),
-            abs(r["low"] - r["prev_close"])
-        ), axis=1)
-        atr_m5_val = df_m5_tmp["tr"].rolling(14).mean().iloc[-2]
+        atr_m5_val = compute_atr_m5(df_m5)
 
         # ── Regime di volatilità (percentile ATR M15) ──
         atr_m15_series = compute_atr(df_m15)
@@ -1957,8 +1950,9 @@ class SuperUsdJpyStrategy(SignalStrategy):
         rsi_m1 = compute_rsi(df_m1, 14).iloc[-2]
         macd, macd_sig = compute_macd(df_m1)
 
-        hma_m5 = compute_hma(df_m5).iloc[-2]
-        hma_m5_prev = compute_hma(df_m5).iloc[-3]
+        hma_series = compute_hma(df_m5)
+        hma_m5 = hma_series.iloc[-2]
+        hma_m5_prev = hma_series.iloc[-3]
 
         ema_m15 = compute_ema(df_m15, 50).iloc[-2]
         price_m15 = df_m15["close"].iloc[-2]
@@ -1970,14 +1964,7 @@ class SuperUsdJpyStrategy(SignalStrategy):
         candle_body = abs(df_m1["close"].iloc[-2] - df_m1["open"].iloc[-2])
         is_spike = candle_body > (atr * 3)
 
-        df_m5_tmp = df_m5.copy()
-        df_m5_tmp["prev_close"] = df_m5_tmp["close"].shift(1)
-        df_m5_tmp["tr"] = df_m5_tmp.apply(lambda r: max(
-            r["high"] - r["low"],
-            abs(r["high"] - r["prev_close"]),
-            abs(r["low"] - r["prev_close"])
-        ), axis=1)
-        atr_m5_val = df_m5_tmp["tr"].rolling(14).mean().iloc[-2]
+        atr_m5_val = compute_atr_m5(df_m5)
 
         return Indicators(
             ema_fast=ema_fast,
@@ -2046,8 +2033,9 @@ class GbpUsdStrategy(SignalStrategy):
         rsi_m1 = compute_rsi(df_m1, 14).iloc[-2]
         macd, macd_sig = compute_macd(df_m1)
 
-        hma_m5 = compute_hma(df_m5).iloc[-2]
-        hma_m5_prev = compute_hma(df_m5).iloc[-3]
+        hma_series = compute_hma(df_m5)
+        hma_m5 = hma_series.iloc[-2]
+        hma_m5_prev = hma_series.iloc[-3]
 
         ema_m15 = compute_ema(df_m15, 50).iloc[-2]
         price_m15 = df_m15["close"].iloc[-2]
@@ -2059,14 +2047,7 @@ class GbpUsdStrategy(SignalStrategy):
         candle_body = abs(df_m1["close"].iloc[-2] - df_m1["open"].iloc[-2])
         is_spike = candle_body > (atr * 3)
 
-        df_m5_tmp = df_m5.copy()
-        df_m5_tmp["prev_close"] = df_m5_tmp["close"].shift(1)
-        df_m5_tmp["tr"] = df_m5_tmp.apply(lambda r: max(
-            r["high"] - r["low"],
-            abs(r["high"] - r["prev_close"]),
-            abs(r["low"] - r["prev_close"])
-        ), axis=1)
-        atr_m5_val = df_m5_tmp["tr"].rolling(14).mean().iloc[-2]
+        atr_m5_val = compute_atr_m5(df_m5)
 
         return Indicators(
             ema_fast=ema_fast,
@@ -2135,8 +2116,9 @@ class GbpJpyStrategy(SignalStrategy):
         rsi_m1 = compute_rsi(df_m1, 14).iloc[-2]
         macd, macd_sig = compute_macd(df_m1)
 
-        hma_m5 = compute_hma(df_m5).iloc[-2]
-        hma_m5_prev = compute_hma(df_m5).iloc[-3]
+        hma_series = compute_hma(df_m5)
+        hma_m5 = hma_series.iloc[-2]
+        hma_m5_prev = hma_series.iloc[-3]
 
         ema_m15 = compute_ema(df_m15, 50).iloc[-2]
         price_m15 = df_m15["close"].iloc[-2]
@@ -2148,14 +2130,7 @@ class GbpJpyStrategy(SignalStrategy):
         candle_body = abs(df_m1["close"].iloc[-2] - df_m1["open"].iloc[-2])
         is_spike = candle_body > (atr * 3)
 
-        df_m5_tmp = df_m5.copy()
-        df_m5_tmp["prev_close"] = df_m5_tmp["close"].shift(1)
-        df_m5_tmp["tr"] = df_m5_tmp.apply(lambda r: max(
-            r["high"] - r["low"],
-            abs(r["high"] - r["prev_close"]),
-            abs(r["low"] - r["prev_close"])
-        ), axis=1)
-        atr_m5_val = df_m5_tmp["tr"].rolling(14).mean().iloc[-2]
+        atr_m5_val = compute_atr_m5(df_m5)
 
         return Indicators(
             ema_fast=ema_fast,
@@ -2224,8 +2199,9 @@ class AudJpyStrategy(SignalStrategy):
         rsi_m1 = compute_rsi(df_m1, 14).iloc[-2]
         macd, macd_sig = compute_macd(df_m1)
 
-        hma_m5 = compute_hma(df_m5).iloc[-2]
-        hma_m5_prev = compute_hma(df_m5).iloc[-3]
+        hma_series = compute_hma(df_m5)
+        hma_m5 = hma_series.iloc[-2]
+        hma_m5_prev = hma_series.iloc[-3]
 
         ema_m15 = compute_ema(df_m15, 50).iloc[-2]
         price_m15 = df_m15["close"].iloc[-2]
@@ -2237,14 +2213,7 @@ class AudJpyStrategy(SignalStrategy):
         candle_body = abs(df_m1["close"].iloc[-2] - df_m1["open"].iloc[-2])
         is_spike = candle_body > (atr * 3)
 
-        df_m5_tmp = df_m5.copy()
-        df_m5_tmp["prev_close"] = df_m5_tmp["close"].shift(1)
-        df_m5_tmp["tr"] = df_m5_tmp.apply(lambda r: max(
-            r["high"] - r["low"],
-            abs(r["high"] - r["prev_close"]),
-            abs(r["low"] - r["prev_close"])
-        ), axis=1)
-        atr_m5_val = df_m5_tmp["tr"].rolling(14).mean().iloc[-2]
+        atr_m5_val = compute_atr_m5(df_m5)
 
         return Indicators(
             ema_fast=ema_fast,
@@ -2553,8 +2522,9 @@ class SuperXauDecisionStrategy(SignalStrategy):
         rsi_m1 = compute_rsi(df_m1, 14).iloc[-2]
         macd, macd_sig = compute_macd(df_m1)
 
-        hma_m5 = compute_hma(df_m5).iloc[-2]
-        hma_m5_prev = compute_hma(df_m5).iloc[-3]
+        hma_series = compute_hma(df_m5)
+        hma_m5 = hma_series.iloc[-2]
+        hma_m5_prev = hma_series.iloc[-3]
 
         ema_m15_series = compute_ema(df_m15, 50)
         ema_m15 = ema_m15_series.iloc[-2]
@@ -2568,14 +2538,7 @@ class SuperXauDecisionStrategy(SignalStrategy):
         candle_body = abs(df_m1["close"].iloc[-2] - df_m1["open"].iloc[-2])
         is_spike = candle_body > (atr * 4)
 
-        df_m5_tmp = df_m5.copy()
-        df_m5_tmp["prev_close"] = df_m5_tmp["close"].shift(1)
-        df_m5_tmp["tr"] = df_m5_tmp.apply(lambda r: max(
-            r["high"] - r["low"],
-            abs(r["high"] - r["prev_close"]),
-            abs(r["low"] - r["prev_close"])
-        ), axis=1)
-        atr_m5_val = df_m5_tmp["tr"].rolling(14).mean().iloc[-2]
+        atr_m5_val = compute_atr_m5(df_m5)
 
         atr_m15_series = compute_atr(df_m15)
         atr_m15 = atr_m15_series.iloc[-2]
@@ -3953,6 +3916,10 @@ Le chiavi di decisions devono essere esattamente i simboli del basket."""
         profit_mode = bool(use_profit_tp and profit_tp_value and profit_tp_value > 0)
         # Single trade: una sola posizione, senza SL/TP, chiusa solo dal profit.
         single_trade = profit_mode and profit_tp_single
+        # DEBUG: log lo stato profit TP a ogni ciclo per diagnostica
+        if open_count > 0:
+            profits = [f"{p['symbol']}={p.get('profit',0):.2f}" for p in positions if p.get('symbol') in symbols]
+            log(trader_id, f"🔍 ProfitTP: use={use_profit_tp} val={profit_tp_value} mode={profit_mode} single={single_trade} | pos: {', '.join(profits) or 'none'}")
         if profit_mode:
             for sym in symbols:
                 ob, os_ = open_by_symbol.get(sym, (False, False))
