@@ -1821,11 +1821,6 @@ class MsftScalpStrategy(SignalStrategy):
         # Time exit: 15 min max (scalping)
         if (has_buy or has_sell) and getattr(ind, "position_age_seconds", 0) > 900:
             return "close_buy" if has_buy else "close_sell"
-        # VWAP reached (exit per stretch reversion trades)
-        if has_buy and ind.price >= ind.vwap:
-            return "close_buy"
-        if has_sell and ind.price <= ind.vwap:
-            return "close_sell"
         return None
 
     def get_log_details(self, ind: Indicators) -> str:
