@@ -1645,7 +1645,7 @@ class MsftScalpStrategy(SignalStrategy):
     name = "MSFT_SCALP"
     requires_m1 = True
     requires_m5 = True
-    requires_m15 = False
+    requires_m15 = True
 
     def _is_us_market_open(self) -> bool:
         now = datetime.now(ZoneInfo("America/New_York"))
@@ -1730,6 +1730,18 @@ class MsftScalpStrategy(SignalStrategy):
         lunch = self._is_lunch_lull()
         orb_window = self._is_orb_window()
 
+        # ── Regime detection ──
+        adx_df = compute_adx(df_m5)
+        adx_m5 = adx_df["ADX"].iloc[-2] if len(adx_df) > 14 else 0
+        atr_series_m5 = compute_atr(df_m5)
+        atr_pct_m5 = (atr_series_m5.rolling(100).rank(pct=True).iloc[-2] * 100) if len(atr_series_m5) >= 20 else 50
+        ema50_m15 = compute_ema(df_m15, 50).iloc[-2] if df_m15 is not None and len(df_m15) >= 50 else None
+        price_m15 = df_m15["close"].iloc[-2] if df_m15 is not None else None
+        trend_bias = 0  # 0=NEUTRAL, 1=BULL, -1=BEAR
+        if ema50_m15 is not None and price_m15 is not None:
+            trend_bias = 1 if price_m15 > ema50_m15 else -1
+        regime = "TREND" if adx_m5 > 20 else "RANGE"
+
         return Indicators(
             price=price,
             atr_m1=atr_m1,
@@ -1749,24 +1761,34 @@ class MsftScalpStrategy(SignalStrategy):
             us_market_open=us_open,
             lunch=lunch,
             orb_window=orb_window,
+            adx_m5=adx_m5,
+            atr_pct_m5=atr_pct_m5,
+            trend_bias=trend_bias,
+            regime=regime,
         )
 
     def buy_condition(self, ind: Indicators) -> bool:
         if not ind.us_market_open or ind.lunch:
             return False
 
-        # Trigger 1: ORB breakout up
-        if ind.orb_window and ind.orb_high and ind.orb_range > 0:
-            if ind.price > ind.orb_high and ind.vol_now > ind.vol_avg * 2:
+        regime = getattr(ind, "regime", "RANGE")
+        bias = getattr(ind, "trend_bias", 0)
+
+        # TREND: solo breakout/burst con trend; RANGE: solo mean reversion
+        if regime == "TREND":
+            if bias == -1:
+                return False  # contro-trend: niente buy
+            # Trigger 1: ORB breakout up
+            if ind.orb_window and ind.orb_high and ind.orb_range > 0:
+                if ind.price > ind.orb_high and ind.vol_now > ind.vol_avg * 2:
+                    return True
+            # Trigger 3: Momentum burst up
+            if ind.is_burst and ind.burst_direction > 0:
                 return True
-
-        # Trigger 2: VWAP stretch reversion (prezzo sotto VWAP, RSI oversold, volume in calo)
-        if ind.vwap_dist < -1.5 and ind.rsi_m1 < 30 and ind.vol_declining:
-            return True
-
-        # Trigger 3: Momentum burst up
-        if ind.is_burst and ind.burst_direction > 0:
-            return True
+        else:  # RANGE
+            # Trigger 2: VWAP stretch reversion
+            if ind.vwap_dist < -1.5 and ind.rsi_m1 < 30 and ind.vol_declining:
+                return True
 
         return False
 
@@ -1774,18 +1796,23 @@ class MsftScalpStrategy(SignalStrategy):
         if not ind.us_market_open or ind.lunch:
             return False
 
-        # Trigger 1: ORB breakout down
-        if ind.orb_window and ind.orb_low and ind.orb_range > 0:
-            if ind.price < ind.orb_low and ind.vol_now > ind.vol_avg * 2:
+        regime = getattr(ind, "regime", "RANGE")
+        bias = getattr(ind, "trend_bias", 0)
+
+        if regime == "TREND":
+            if bias == 1:
+                return False  # contro-trend: niente sell
+            # Trigger 1: ORB breakout down
+            if ind.orb_window and ind.orb_low and ind.orb_range > 0:
+                if ind.price < ind.orb_low and ind.vol_now > ind.vol_avg * 2:
+                    return True
+            # Trigger 3: Momentum burst down
+            if ind.is_burst and ind.burst_direction < 0:
                 return True
-
-        # Trigger 2: VWAP stretch reversion (prezzo sopra VWAP, RSI overbought, volume in calo)
-        if ind.vwap_dist > 1.5 and ind.rsi_m1 > 70 and ind.vol_declining:
-            return True
-
-        # Trigger 3: Momentum burst down
-        if ind.is_burst and ind.burst_direction < 0:
-            return True
+        else:  # RANGE
+            # Trigger 2: VWAP stretch reversion
+            if ind.vwap_dist > 1.5 and ind.rsi_m1 > 70 and ind.vol_declining:
+                return True
 
         return False
 
@@ -1800,8 +1827,11 @@ class MsftScalpStrategy(SignalStrategy):
         if atr <= 0:
             return 50, 100
 
-        # SL: 0.75×ATR M1 (stretto, scalping)
-        sl = max(30, int(atr * 0.75 * 100))
+        regime = getattr(ind, "regime", "RANGE")
+
+        # SL: RANGE stretto (0.75×ATR), TREND più largo (1.5×ATR)
+        sl_mult = 1.5 if regime == "TREND" else 0.75
+        sl = max(30, int(atr * sl_mult * 100))
 
         # TP: dipende dal trigger
         if ind.orb_window and ind.orb_range > 0:
@@ -1813,8 +1843,8 @@ class MsftScalpStrategy(SignalStrategy):
         else:
             tp = int(atr * 1.5 * 100)
 
-        sl = min(sl, 300)
-        tp = max(sl + 20, min(tp, 500))
+        sl = min(sl, 400 if regime == "TREND" else 300)
+        tp = max(sl + 20, min(tp, 600 if regime == "TREND" else 500))
         return sl, tp
 
     def on_hold_action(self, ind, has_buy, has_sell, prev_signal):
@@ -1836,8 +1866,13 @@ class MsftScalpStrategy(SignalStrategy):
         elif ind.is_burst:
             trigger = f"BURST{'↑' if ind.burst_direction > 0 else '↓'}"
 
-        return (f"(TRIG:{trigger} P:{ind.price:.2f} VWAP:{ind.vwap:.2f} "
-                f"RSI:{ind.rsi_m1:.0f} ATR1:{ind.atr_m1:.2f} "
+        regime = getattr(ind, "regime", "?")
+        bias = getattr(ind, "trend_bias", 0)
+        bias_str = "BULL" if bias == 1 else ("BEAR" if bias == -1 else "NEUT")
+
+        return (f"(TRIG:{trigger} REG:{regime}/{bias_str} P:{ind.price:.2f} "
+                f"VWAP:{ind.vwap:.2f} RSI:{ind.rsi_m1:.0f} "
+                f"ADX:{getattr(ind, 'adx_m5', 0):.0f} "
                 f"VOL:{ind.vol_now:.0f}/{ind.vol_avg:.0f} "
                 f"{'LUNCH' if ind.lunch else 'OK'})")
 
