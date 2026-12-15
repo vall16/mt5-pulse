@@ -653,16 +653,39 @@
   width: 100%;
   max-width: 1400px;
   margin-top: 24px;
-  padding: 20px 24px;
+  padding: 16px 24px;
   border-radius: 12px;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0 24px;
-  align-items: start;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 .add-trader-card:hover {
   transform: scale(1.02);
   background: #eef4ff;
+}
+
+.add-trader-btn-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 24px;
+  border: none;
+  background: #2d8cf0;
+  color: white;
+  border-radius: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.add-trader-btn-inline:hover {
+  background: #1c6cd9;
+}
+
+.add-trader-btn-inline .plus-icon {
+  font-size: 18px;
+  font-weight: 700;
 }
 
 
