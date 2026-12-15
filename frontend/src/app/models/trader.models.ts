@@ -53,6 +53,7 @@ export interface Trader {
   copying?: boolean;
   logs?: string[];   
   listening?: boolean;
+  listeningSince?: Date;
   analyzing?: boolean;
   _listenInterval?: any;   
 

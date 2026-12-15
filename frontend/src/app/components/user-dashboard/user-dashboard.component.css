@@ -218,6 +218,8 @@
   flex-direction: column;
   gap: 12px;
   grid-column: 1;
+  border-right: 1px solid #e9ecef;
+  padding-right: 20px;
 }
 
 .card-header {
@@ -385,6 +387,24 @@
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.pnl-badge {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 10px;
+  white-space: nowrap;
+}
+
+.pnl-badge.positive {
+  background: #d4edda;
+  color: #155724;
+}
+
+.pnl-badge.negative {
+  background: #f8d7da;
+  color: #721c24;
 }
 
 .signal-toggle {
@@ -842,14 +862,13 @@
 /* ...TP */
 /* --- Trading Parameters Section --- */
 .trading-params-section {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
   gap: 8px;
   margin-top: 10px;
 }
 
 .param-card {
-  flex: 1 1 calc(50% - 8px);
   background: #f9f9fb;
   border: 1px solid #e0e0e0;
   border-radius: 8px;
@@ -858,10 +877,12 @@
 }
 
 .param-card h6 {
-  font-size: 12px;
+  font-size: 10px;
   font-weight: 600;
-  color: #333;
-  margin: 0 0 6px 0;
+  color: #666;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  margin: 0 0 4px 0;
 }
 
 .param-card input {

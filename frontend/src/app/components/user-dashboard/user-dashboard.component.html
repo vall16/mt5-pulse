@@ -233,6 +233,11 @@
               </div>
             </div>
             <div class="card-header-actions">
+              <span class="pnl-badge" *ngIf="traderSummaries[trader.id]"
+                    [class.positive]="traderSummaries[trader.id].total_profit >= 0"
+                    [class.negative]="traderSummaries[trader.id].total_profit < 0">
+                ${{ traderSummaries[trader.id].total_profit | number:'1.2-2' }}
+              </span>
               <label class="signal-toggle" [class.on]="trader.listening" (click)="startListeningForBuy(trader)"
                      [title]="trader.listening ? 'Click per fermare' : 'Click per avviare'">
                 <span class="toggle-track"><span class="toggle-thumb"></span></span>
@@ -244,24 +249,19 @@
           </div>
 
       <div class="card-body">
-      <div class="detail-row">
-        <span class="label">Created:</span>
-        <span class="value">{{ trader.created_at | date:'short' }}</span>
+      <div class="detail-row" *ngIf="trader.listeningSince">
+        <span class="label">Listening since:</span>
+        <span class="value">{{ trader.listeningSince | date:'HH:mm:ss' }}</span>
       </div>
+      <!-- NOTE: master_server_id esiste nel modello e nel backend per il copy trading (disabilitato). UI rimossa 2026-12-15. -->
       <div class="master-slave-section">
-        <div class="server-card master-card">
-          <h5>Master Server <span class="disabled-tag" title="Copytrading disabilitato: lavori solo sullo slave">disabilitato</span></h5>
-          <select [(ngModel)]="trader.master_server_id" disabled>
-            <option *ngFor="let server of servers" [ngValue]="server.id">{{ server.server_alias }}</option>
-          </select>
-        </div>
         <div class="server-card slave-card">
           <h5>Slave Server</h5>
           <select [(ngModel)]="trader.slave_server_id">
             <option *ngFor="let server of servers" [ngValue]="server.id">{{ server.server_alias }}</option>
           </select>
         </div>
-        </div>
+      </div>
 
       <!-- Trading parameters -->
       

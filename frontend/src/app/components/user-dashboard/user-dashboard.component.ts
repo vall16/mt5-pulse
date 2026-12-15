@@ -903,6 +903,7 @@ saveTrader(trader: Trader) {
 
     if (trader.listening) {
       // ⭐ START LISTENING..
+      trader.listeningSince = new Date();
       console.log("Segnale selezionato:", trader.selected_signal);
       console.log("Intervallo custom:", trader.custom_signal_interval);
       console.log("Simbolo selezionato:", trader.selected_symbol);
@@ -926,15 +927,7 @@ saveTrader(trader: Trader) {
       });
       } else {
       // ⭐ STOP LISTENING
-      // this.traderService.stopListeningBuy().subscribe({
-      //   next: (res: any) => {
-      //     console.log("Polling BUY stopped:", res);
-      //   },
-      //   error: (err: any) => {
-      //     console.error("Error stopping polling:", err);
-      //     trader.listening = true;
-      //   }
-      // });
+      trader.listeningSince = undefined;
       this.traderService.stopListening(trader).subscribe({
         next: (res: any) => {
           console.log("Polling BUY stopped:", res);
