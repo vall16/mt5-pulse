@@ -193,7 +193,10 @@
         </div>
 
     <div class="traders-grid" cdkDropList (cdkDropListDropped)="onDrop($event)">
-      <div class="trader-card" *ngFor="let trader of traders" cdkDrag>
+      <div class="trader-card" [class.listening]="trader.listening"
+           [class.active-stopped]="!trader.listening && trader.status === 'active'"
+           [class.inactive]="trader.status === 'inactive'"
+           *ngFor="let trader of traders" cdkDrag>
 
         <div class="card-left">
           <div class="card-header">
