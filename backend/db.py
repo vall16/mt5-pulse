@@ -1437,6 +1437,40 @@ def get_history_db(trader_id, symbol=None, profit_min=None, profit_max=None):
 
     return rows
 
+
+@router.get("/traders/{trader_id}/summary")
+def get_trader_summary(trader_id: int):
+    """Riepilogo rapido: P&L totale, n° trade, ultimo trade."""
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+
+    cursor.execute("""
+        SELECT
+            COALESCE(SUM(profit), 0) AS total_profit,
+            COUNT(*) AS trade_count
+        FROM slave_orders
+        WHERE trader_id = %s AND closed_at IS NOT NULL
+    """, (trader_id,))
+    agg = cursor.fetchone()
+
+    cursor.execute("""
+        SELECT symbol, profit, closed_at
+        FROM slave_orders
+        WHERE trader_id = %s AND closed_at IS NOT NULL
+        ORDER BY closed_at DESC LIMIT 1
+    """, (trader_id,))
+    last = cursor.fetchone()
+
+    cursor.close()
+    conn.close()
+
+    return {
+        "total_profit": round(agg["total_profit"], 2) if agg else 0,
+        "trade_count": agg["trade_count"] if agg else 0,
+        "last_trade": last,
+    }
+
+
 # --- AI ANALYSIS ---
 from ai_analysis import get_analysis
 

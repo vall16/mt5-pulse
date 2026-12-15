@@ -197,6 +197,9 @@ export class UserDashboardComponent implements OnInit {
     // 📜 Aggiorna i log di polling dei trader in ascolto
     this.logRefreshSub = interval(3000).subscribe(() => this.refreshLogs());
 
+    // 📊 Aggiorna i riepiloghi P&L ogni 10s
+    this.summarySub = interval(10000).subscribe(() => this.refreshSummaries());
+
   }
 
   // 📜 Log di polling per singolo trader
@@ -213,6 +216,19 @@ export class UserDashboardComponent implements OnInit {
   // 📜 Aggiorna i log di tutti i trader in ascolto
   private refreshLogs() {
     this.traders.filter(t => t.listening).forEach(t => this.refreshTraderLogs(t));
+  }
+
+  // 📊 Riepilogo P&L per trader
+  traderSummaries: { [id: number]: { total_profit: number; trade_count: number; last_trade: { symbol: string; profit: number; closed_at: string } | null } } = {};
+  private summarySub: Subscription | null = null;
+
+  private refreshSummaries() {
+    this.traders.forEach(t => {
+      this.traderService.getTraderSummary(t.id).subscribe({
+        next: (s) => { this.traderSummaries[t.id] = s; this.cdr.detectChanges(); },
+        error: () => {}
+      });
+    });
   }
 
   // 📜 Modale log
@@ -347,6 +363,7 @@ export class UserDashboardComponent implements OnInit {
 
       this.restoreListeningState();
       this.checkAllServersConnection();
+      this.refreshSummaries();
     },
     error: (err) => {
       // Qui non dovrebbe più arrivare nulla perché catchError intercetta tutto
@@ -505,6 +522,10 @@ async deleteTrader(trader: Trader) {
     if (this.logModalSub) {
       this.logModalSub.unsubscribe();
       this.logModalSub = null;
+    }
+    if (this.summarySub) {
+      this.summarySub.unsubscribe();
+      this.summarySub = null;
     }
   }
 

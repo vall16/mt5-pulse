@@ -314,6 +314,114 @@
   box-shadow: 0 0 4px rgba(220, 53, 69, 0.4);
 }
 
+.live-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+  padding: 4px 8px;
+  background: #f8f9fa;
+  border-radius: 6px;
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+
+.live-signal {
+  font-weight: 600;
+  color: #2d8cf0;
+}
+
+.live-signal.idle {
+  color: #999;
+}
+
+.live-pnl {
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.live-pnl.positive {
+  color: #28a745;
+}
+
+.live-pnl.negative {
+  color: #dc3545;
+}
+
+.live-count {
+  color: #666;
+  font-size: 11px;
+}
+
+.live-last {
+  color: #555;
+  font-size: 11px;
+}
+
+.live-last .positive {
+  color: #28a745;
+  font-weight: 600;
+}
+
+.live-last .negative {
+  color: #dc3545;
+  font-weight: 600;
+}
+
+.card-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.signal-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.toggle-track {
+  width: 40px;
+  height: 22px;
+  background: #ccc;
+  border-radius: 11px;
+  position: relative;
+  transition: background 0.25s;
+}
+
+.toggle-thumb {
+  width: 18px;
+  height: 18px;
+  background: white;
+  border-radius: 50%;
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  transition: transform 0.25s;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+}
+
+.signal-toggle.on .toggle-track {
+  background: #28a745;
+}
+
+.signal-toggle.on .toggle-thumb {
+  transform: translateX(18px);
+}
+
+.toggle-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #666;
+  min-width: 24px;
+}
+
+.signal-toggle.on .toggle-label {
+  color: #28a745;
+}
+
 .delete-btn {
   width: 32px;
   height: 32px;

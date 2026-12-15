@@ -236,6 +236,12 @@ export class TraderService {
     return this.http.get<SlaveOrder[]>(`${this.apiUrl}/db/history?${params}`);
   }
 
+  getTraderSummary(traderId: number): Observable<{ total_profit: number; trade_count: number; last_trade: { symbol: string; profit: number; closed_at: string } | null }> {
+    return this.http.get<{ total_profit: number; trade_count: number; last_trade: { symbol: string; profit: number; closed_at: string } | null }>(
+      `${this.apiUrl}/db/traders/${traderId}/summary`
+    );
+  }
+
   runBacktest(strategy: string, symbol: string, days: number, lot: number, balance: number, traderId: number, direction: string = 'both'): Observable<any> {
     return this.http.post(`${this.apiUrl}/db/backtest`, { strategy, symbol, days, lot, balance, trader_id: traderId, direction });
   }

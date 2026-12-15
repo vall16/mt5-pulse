@@ -210,8 +210,33 @@
                   {{ isTraderConnected(trader) ? 'MT5 Online' : 'MT5 Offline' }}
                 </span>
               </div>
+              <div class="live-status" *ngIf="traderSummaries[trader.id]">
+                <span class="live-signal" *ngIf="trader.listening">
+                  ▶ {{ trader.selected_signal }} · {{ trader.selected_symbol || '—' }} · {{ trader.custom_signal_interval }}s
+                </span>
+                <span class="live-signal idle" *ngIf="!trader.listening">⏸ stopped</span>
+                <span class="live-pnl" [class.positive]="traderSummaries[trader.id].total_profit >= 0"
+                      [class.negative]="traderSummaries[trader.id].total_profit < 0">
+                  ${{ traderSummaries[trader.id].total_profit | number:'1.2-2' }}
+                </span>
+                <span class="live-count">{{ traderSummaries[trader.id].trade_count }} trades</span>
+                <span class="live-last" *ngIf="traderSummaries[trader.id]?.last_trade">
+                  · {{ traderSummaries[trader.id].last_trade!.symbol }}
+                  <span [class.positive]="traderSummaries[trader.id].last_trade!.profit >= 0"
+                        [class.negative]="traderSummaries[trader.id].last_trade!.profit < 0">
+                    ${{ traderSummaries[trader.id].last_trade!.profit | number:'1.2-2' }}
+                  </span>
+                </span>
+              </div>
             </div>
-            <button class="delete-btn" (click)="deleteTrader(trader)">✕</button>
+            <div class="card-header-actions">
+              <label class="signal-toggle" [class.on]="trader.listening" (click)="startListeningForBuy(trader)"
+                     [title]="trader.listening ? 'Click per fermare' : 'Click per avviare'">
+                <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                <span class="toggle-label">{{ trader.listening ? 'ON' : 'OFF' }}</span>
+              </label>
+              <button class="delete-btn" (click)="deleteTrader(trader)">✕</button>
+            </div>
 
           </div>
 
