@@ -231,6 +231,34 @@
                   </span>
                 </span>
               </div>
+              <!-- 🎯 Modalità + Progress profit target -->
+              <div class="live-mode" *ngIf="liveStatus[trader.id] && trader.listening">
+                <span class="mode-badge" [class.mode-single]="liveStatus[trader.id].mode === 'single_trade'"
+                      [class.mode-profit]="liveStatus[trader.id].mode === 'profit_tp'"
+                      [class.mode-normal]="liveStatus[trader.id].mode === 'normal'">
+                  {{ liveStatus[trader.id].mode === 'single_trade' ? 'SINGLE-TRADE' : (liveStatus[trader.id].mode === 'profit_tp' ? 'PROFIT-TP' : 'NORMAL') }}
+                </span>
+                <span *ngIf="liveStatus[trader.id].position" class="live-pos">
+                  {{ liveStatus[trader.id].position!.direction }} {{ liveStatus[trader.id].position!.symbol }}
+                  <span class="live-pos-pnl" [class.positive]="liveStatus[trader.id].position!.profit >= 0"
+                        [class.negative]="liveStatus[trader.id].position!.profit < 0">
+                    ${{ liveStatus[trader.id].position!.profit | number:'1.2-2' }}
+                  </span>
+                </span>
+                <div class="profit-progress" *ngIf="liveStatus[trader.id].profit_target && liveStatus[trader.id].position">
+                  <div class="profit-progress-bar">
+                    <div class="profit-progress-fill"
+                         [class.below-zero]="liveStatus[trader.id].position!.profit < 0"
+                         [style.width.%]="profitProgressPct(trader.id)"></div>
+                  </div>
+                  <span class="profit-progress-label">
+                    target +${{ liveStatus[trader.id].profit_target }}
+                    <span *ngIf="liveStatus[trader.id].position!.profit < 0" class="profit-gap">
+                      (serve +${{ (liveStatus[trader.id].profit_target! - liveStatus[trader.id].position!.profit) | number:'1.2-2' }})
+                    </span>
+                  </span>
+                </div>
+              </div>
             </div>
             <div class="card-header-actions">
               <span class="pnl-badge" *ngIf="traderSummaries[trader.id]"

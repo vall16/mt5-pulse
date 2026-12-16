@@ -383,6 +383,97 @@
   font-weight: 600;
 }
 
+/* 🎯 Modalità + Progress profit target */
+.live-mode {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 4px 8px;
+  background: #f0f4f8;
+  border-radius: 6px;
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+
+.mode-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+
+.mode-badge.mode-single {
+  background: #fff3cd;
+  color: #856404;
+  border: 1px solid #ffc107;
+}
+
+.mode-badge.mode-profit {
+  background: #d4edda;
+  color: #155724;
+  border: 1px solid #28a745;
+}
+
+.mode-badge.mode-normal {
+  background: #e2e3e5;
+  color: #383d41;
+  border: 1px solid #adb5bd;
+}
+
+.live-pos {
+  font-weight: 600;
+  color: #333;
+}
+
+.live-pos-pnl {
+  font-weight: 700;
+  margin-left: 4px;
+}
+
+.live-pos-pnl.positive { color: #28a745; }
+.live-pos-pnl.negative { color: #dc3545; }
+
+.profit-progress {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.profit-progress-bar {
+  flex: 1;
+  height: 6px;
+  background: #dee2e6;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.profit-progress-fill {
+  height: 100%;
+  background: #28a745;
+  border-radius: 3px;
+  transition: width 0.5s ease;
+}
+
+.profit-progress-fill.below-zero {
+  background: #dc3545;
+}
+
+.profit-progress-label {
+  font-size: 10px;
+  color: #666;
+  white-space: nowrap;
+}
+
+.profit-gap {
+  color: #dc3545;
+  font-weight: 600;
+}
+
 .card-header-actions {
   display: flex;
   align-items: center;

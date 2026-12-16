@@ -3989,6 +3989,32 @@ Le chiavi di decisions devono essere esattamente i simboli del basket."""
             open_by_symbol[sym] = (ob, os_)
         open_count = sum(1 for ob, os_ in open_by_symbol.values() if ob or os_)
 
+        # ── stato live per il dashboard (modalità + P&L posizione aperta) ──
+        use_profit_tp = getattr(trader, 'use_profit_tp', False)
+        profit_tp_value = getattr(trader, 'profit_tp_value', None)
+        profit_tp_single = getattr(trader, 'profit_tp_single_trade', False)
+        profit_mode = bool(use_profit_tp and profit_tp_value and profit_tp_value > 0)
+        single_trade = profit_mode and profit_tp_single
+        mode = "single_trade" if single_trade else ("profit_tp" if profit_mode else "normal")
+        live_pos = None
+        if open_count > 0:
+            for p in positions:
+                if p.get("symbol") in symbols:
+                    live_pos = {
+                        "symbol": p["symbol"],
+                        "direction": "BUY" if p.get("type") == 0 else "SELL",
+                        "profit": round(p.get("profit", 0), 2),
+                    }
+                    break
+        with sessions_lock:
+            if trader_id in sessions:
+                sessions[trader_id]["_live"] = {
+                    "mode": mode,
+                    "profit_target": profit_tp_value if profit_mode else None,
+                    "position": live_pos,
+                    "open_count": open_count,
+                }
+
         # decisione (LLM con cache, o fallback deterministico).
         # Gli snapshot (3 chiamate HTTP per simbolo) servono solo per la
         # decisione: si fetchano solo quando la cache scade, non a ogni ciclo.
@@ -4006,12 +4032,6 @@ Le chiavi di decisions devono essere esattamente i simboli del basket."""
         state_changed = False
 
         # ── Profit TP (close at profit): sovrascrive qualsiasi TP ──
-        use_profit_tp = getattr(trader, 'use_profit_tp', False)
-        profit_tp_value = getattr(trader, 'profit_tp_value', None)
-        profit_tp_single = getattr(trader, 'profit_tp_single_trade', False)
-        profit_mode = bool(use_profit_tp and profit_tp_value and profit_tp_value > 0)
-        # Single trade: una sola posizione, senza SL/TP, chiusa solo dal profit.
-        single_trade = profit_mode and profit_tp_single
         # DEBUG: log lo stato profit TP a ogni ciclo per diagnostica
         if open_count > 0:
             profits = [f"{p['symbol']}={p.get('profit',0):.2f}" for p in positions if p.get('symbol') in symbols]
@@ -4351,9 +4371,14 @@ def start_polling(trader: Trader):
 
 @router.get("/polling_status")
 def polling_status():
-    """Restituisce gli id dei trader con polling attivo."""
+    """Restituisce gli id dei trader con polling attivo + stato live."""
     with sessions_lock:
-        return {"listening": list(sessions.keys())}
+        listening = list(sessions.keys())
+        live = {}
+        for tid in listening:
+            s = sessions[tid]
+            live[tid] = s.get("_live", {})
+    return {"listening": listening, "live": live}
 
 
 @router.post("/stop_polling")

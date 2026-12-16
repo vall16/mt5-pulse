@@ -200,6 +200,10 @@ export class UserDashboardComponent implements OnInit {
     // 📊 Aggiorna i riepiloghi P&L ogni 10s
     this.summarySub = interval(10000).subscribe(() => this.refreshSummaries());
 
+    // 🎯 Aggiorna lo stato live (modalità + P&L posizione) ogni 5s
+    this.liveSub = interval(5000).subscribe(() => this.refreshLiveStatus());
+    this.refreshLiveStatus();
+
   }
 
   // 📜 Log di polling per singolo trader
@@ -221,6 +225,27 @@ export class UserDashboardComponent implements OnInit {
   // 📊 Riepilogo P&L per trader
   traderSummaries: { [id: number]: { total_profit: number; trade_count: number; last_trade: { symbol: string; profit: number; closed_at: string } | null } } = {};
   private summarySub: Subscription | null = null;
+
+  // 🎯 Stato live (modalità + posizione aperta)
+  liveStatus: { [id: number]: { mode: string; profit_target: number | null; position: { symbol: string; direction: string; profit: number } | null; open_count: number } } = {};
+  private liveSub: Subscription | null = null;
+
+  private refreshLiveStatus() {
+    this.traderService.getPollingStatus().subscribe({
+      next: (res: any) => {
+        this.liveStatus = res.live || {};
+        this.cdr.detectChanges();
+      },
+      error: () => {}
+    });
+  }
+
+  profitProgressPct(traderId: number): number {
+    const ls = this.liveStatus[traderId];
+    if (!ls?.profit_target || !ls.position) return 0;
+    const pct = (ls.position.profit / ls.profit_target) * 100;
+    return Math.max(0, Math.min(100, pct));
+  }
 
   private refreshSummaries() {
     this.traders.forEach(t => {
@@ -526,6 +551,10 @@ async deleteTrader(trader: Trader) {
     if (this.summarySub) {
       this.summarySub.unsubscribe();
       this.summarySub = null;
+    }
+    if (this.liveSub) {
+      this.liveSub.unsubscribe();
+      this.liveSub = null;
     }
   }
 
