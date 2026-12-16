@@ -226,8 +226,8 @@ export class UserDashboardComponent implements OnInit {
   traderSummaries: { [id: number]: { total_profit: number; trade_count: number; last_trade: { symbol: string; profit: number; closed_at: string } | null } } = {};
   private summarySub: Subscription | null = null;
 
-  // 🎯 Stato live (modalità + posizione aperta)
-  liveStatus: { [id: number]: { mode: string; profit_target: number | null; position: { symbol: string; direction: string; profit: number } | null; open_count: number } } = {};
+  // 🎯 Stato live (modalità + posizione aperta + ultima decisione LLM)
+  liveStatus: { [id: number]: { mode: string; profit_target: number | null; position: { symbol: string; direction: string; profit: number } | null; open_count: number; llm_last?: { symbol: string | null; action: string; confidence: number; reason: string; ts: number } } } = {};
   private liveSub: Subscription | null = null;
 
   private refreshLiveStatus() {

@@ -4029,6 +4029,28 @@ Le chiavi di decisions devono essere esattamente i simboli del basket."""
                 if trader_id in sessions:
                     sessions[trader_id]["_multi_ai"] = {"ts": now_ts, "decisions": decisions}
 
+        # ── aggiorna _live con l'ultima decisione LLM ──
+        with sessions_lock:
+            if trader_id in sessions:
+                live = sessions[trader_id].get("_live", {})
+                # riassunto: primo simbolo con azione != HOLD, altrimenti HOLD
+                llm_summary = None
+                for sym in symbols:
+                    d = decisions.get(sym)
+                    if d and d.get("action") in ("BUY", "SELL"):
+                        llm_summary = {
+                            "symbol": sym,
+                            "action": d["action"],
+                            "confidence": d.get("confidence", 0),
+                            "reason": d.get("reason", "")[:100],
+                            "ts": now_ts,
+                        }
+                        break
+                if llm_summary is None:
+                    llm_summary = {"symbol": None, "action": "HOLD", "confidence": 0, "reason": "", "ts": now_ts}
+                live["llm_last"] = llm_summary
+                sessions[trader_id]["_live"] = live
+
         state_changed = False
 
         # ── Profit TP (close at profit): sovrascrive qualsiasi TP ──

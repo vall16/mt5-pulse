@@ -258,6 +258,24 @@
                     </span>
                   </span>
                 </div>
+                <!-- 🧠 Ultima decisione LLM (solo MULTI_AI) -->
+                <div class="llm-decision" *ngIf="liveStatus[trader.id]?.llm_last && (trader.selected_signal === 'MULTI_AI' || trader.selected_signal === 'MULTI_AI_SUPER')">
+                  <span class="llm-icon">🧠</span>
+                  <span class="llm-action" [class.llm-buy]="liveStatus[trader.id].llm_last!.action === 'BUY'"
+                        [class.llm-sell]="liveStatus[trader.id].llm_last!.action === 'SELL'"
+                        [class.llm-hold]="liveStatus[trader.id].llm_last!.action === 'HOLD'">
+                    {{ liveStatus[trader.id].llm_last!.action }}
+                  </span>
+                  <span *ngIf="liveStatus[trader.id].llm_last!.symbol" class="llm-symbol">
+                    {{ liveStatus[trader.id].llm_last!.symbol }}
+                  </span>
+                  <span class="llm-conf">
+                    conf {{ (liveStatus[trader.id].llm_last!.confidence * 100) | number:'0' }}%
+                  </span>
+                  <span class="llm-reason" [title]="liveStatus[trader.id].llm_last!.reason">
+                    {{ liveStatus[trader.id].llm_last!.reason | slice:0:60 }}
+                  </span>
+                </div>
               </div>
             </div>
             <div class="card-header-actions">

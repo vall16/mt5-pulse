@@ -474,6 +474,51 @@
   font-weight: 600;
 }
 
+.llm-decision {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 4px;
+  padding: 3px 6px;
+  background: #e8f4fd;
+  border-radius: 4px;
+  font-size: 11px;
+}
+
+.llm-icon {
+  font-size: 12px;
+}
+
+.llm-action {
+  font-weight: 700;
+  font-size: 11px;
+}
+
+.llm-action.llm-buy { color: #28a745; }
+.llm-action.llm-sell { color: #dc3545; }
+.llm-action.llm-hold { color: #6c757d; }
+
+.llm-symbol {
+  font-weight: 600;
+  color: #333;
+}
+
+.llm-conf {
+  color: #555;
+  font-size: 10px;
+}
+
+.llm-reason {
+  color: #777;
+  font-size: 10px;
+  font-style: italic;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 200px;
+}
+
 .card-header-actions {
   display: flex;
   align-items: center;
