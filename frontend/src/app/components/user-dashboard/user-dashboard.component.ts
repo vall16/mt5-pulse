@@ -89,6 +89,7 @@ export class UserDashboardComponent implements OnInit {
   { value: 'AUTO_REVERSAL', label: 'AUTO REVERSAL (Fade)' },
   { value: 'MULTI_AI', label: 'MULTI AI (N simboli, LLM)' },
   { value: 'MULTI_AI_SUPER', label: 'MULTI AI SUPER (snapshot ricco)' },
+  { value: 'SMC_OB', label: 'SMC OB (Order Block + Sweep)' },
   ];
 
   availableSessions = [

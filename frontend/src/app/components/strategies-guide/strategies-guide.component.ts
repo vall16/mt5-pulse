@@ -461,6 +461,29 @@ export class StrategiesGuideComponent {
         'Attenzione: i punti SL/TP vengono convertiti con il point del simbolo — per FX e JPY vanno adattati',
         'Il blocco notte 00-05 e il calendario weekend sono pensati per XAUUSD: verifica sugli altri strumenti'
       ]
+    },
+    {
+      name: 'SMC_OB',
+      title: 'SMC OB — Order Block + Liquidity Sweep',
+      description: 'Strategia Smart Money Concepts su M15. Rileva un liquidity sweep (il prezzo buca un swing low/high con la wick ma chiude oltre lo swing = rejection), identifica l\'Order Block (ultima candela contraria prima dell\'impulso post-sweep) e entra quando il prezzo torna nella zona OB. SL oltre l\'estremo dello sweep, TP a 2R. Filtro ADX > 20 per richiedere direzione.',
+      symbols: ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'GBPJPY', 'AUDJPY'],
+      timeframe: 'M15',
+      polling: '60 sec',
+      slRange: '200-2000 (distanza sweep extreme)',
+      tpRange: '400-4000 (2R dal SL)',
+      bestSession: 'London + New York (08:00-16:00 UTC)',
+      riskLevel: 'Medio',
+      frequency: '2-5 trade/giorno',
+      tags: ['SMC', 'Order Block', 'Liquidity Sweep', 'Price Action', 'M15'],
+      tips: [
+        'Non è una strategia indicator-based: si basa su price action istituzionale (dove gli istituzionali piazzano ordini)',
+        'Lo sweep è il timing (stop hunt), l\'OB è il prezzo di entry: entri DOVE gli istituzionali hanno ordinato',
+        'ADX > 20 è obbligatorio: in range puro gli OB non funzionano (il prezzo li attraversa senza reagire)',
+        'L\'OB è valido per max 20 candele dopo lo sweep: se il prezzo non torna, il setup scade',
+        'Funziona su forex + gold: NON usarla su azioni (i gap overnight rompono la continuità)',
+        'Complementare a SUPER: SUPER tradà il trend in corso, SMC_OB tradà il ritorno a zone istituzionali dopo uno sweep',
+        'SL è oltre l\'estremo dello sweep (la wick che ha bucato lo swing): se il prezzo torna lì, lo sweep era reale e il setup è invalido'
+      ]
     }
   ];
 

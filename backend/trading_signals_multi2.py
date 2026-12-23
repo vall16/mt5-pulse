@@ -4275,6 +4275,188 @@ Momento attuale: {now_str()} (ora Roma).
 Le chiavi di decisions devono essere esattamente i simboli del basket."""
 
 
+class SMCOrderBlockStrategy(SignalStrategy):
+    """SMC — Order Block + Liquidity Sweep (M15).
+
+    Logica:
+    1. Rileva un liquidity sweep: il prezzo buca un swing low/high recente (wick)
+       ma chiude oltre lo swing (rejection).
+    2. Identifica l'Order Block: l'ultima candela contraria prima dell'impulso
+       post-sweep.
+    3. Entry quando il prezzo torna nella zona OB.
+    4. SL oltre l'estremo dello sweep, TP a 2R.
+
+    Filtro: ADX > 20 (serve direzione). Solo forex + gold.
+    """
+
+    name = "SMC_OB"
+    requires_m1 = False
+    requires_m5 = False
+    requires_m15 = True
+    requires_h1 = False
+
+    SWING_LOOKBACK = 5
+    SWEEP_LOOKBACK = 25
+    OB_VALID_BARS = 20
+
+    def compute_indicators(self, df_m1, df_m5, df_m15, df_h1=None):
+        df = df_m15
+        close = df['close'].values
+        high = df['high'].values
+        low = df['low'].values
+        open_ = df['open'].values
+        n = len(close)
+
+        atr_val = self._calc_atr(high, low, close, 14)
+        adx_val = self._calc_adx(high, low, close, 14)
+
+        swing_lows = []
+        swing_highs = []
+        lb = self.SWING_LOOKBACK
+        for i in range(lb, n - lb):
+            if low[i] == min(low[i - lb:i + lb + 1]):
+                swing_lows.append((i, low[i]))
+            if high[i] == max(high[i - lb:i + lb + 1]):
+                swing_highs.append((i, high[i]))
+
+        sweep_info = None
+        start_search = max(lb, n - self.SWEEP_LOOKBACK)
+        for i in range(start_search, n):
+            for si, sl_price in swing_lows:
+                if si < i - lb and low[i] < sl_price and close[i] > sl_price:
+                    sweep_info = {'type': 'sweep_low', 'sweep_idx': i, 'sweep_price': float(sl_price), 'sweep_extreme': float(low[i])}
+                    break
+            if sweep_info:
+                break
+            for si, sh_price in swing_highs:
+                if si < i - lb and high[i] > sh_price and close[i] < sh_price:
+                    sweep_info = {'type': 'sweep_high', 'sweep_idx': i, 'sweep_price': float(sh_price), 'sweep_extreme': float(high[i])}
+                    break
+            if sweep_info:
+                break
+
+        ob_zone = None
+        if sweep_info:
+            sweep_idx = sweep_info['sweep_idx']
+            if sweep_info['type'] == 'sweep_low':
+                for j in range(sweep_idx, max(sweep_idx - 6, 0), -1):
+                    if close[j] < open_[j]:
+                        ob_zone = {'type': 'buy_ob', 'top': float(high[j]), 'bottom': float(low[j]), 'idx': j}
+                        break
+            else:
+                for j in range(sweep_idx, max(sweep_idx - 6, 0), -1):
+                    if close[j] > open_[j]:
+                        ob_zone = {'type': 'sell_ob', 'top': float(high[j]), 'bottom': float(low[j]), 'idx': j}
+                        break
+
+        current_price = float(close[-1])
+        in_ob = False
+        ob_fresh = False
+        if ob_zone:
+            in_ob = ob_zone['bottom'] <= current_price <= ob_zone['top']
+            ob_fresh = (n - 1 - ob_zone['idx']) <= self.OB_VALID_BARS
+
+        ind = Indicators()
+        ind.atr_m5_val = atr_val
+        ind.atr_m5 = atr_val
+        ind._smc_adx = adx_val
+        ind._smc_sweep = sweep_info
+        ind._smc_ob = ob_zone
+        ind._smc_in_ob = in_ob and ob_fresh
+        ind._smc_close = current_price
+        return ind
+
+    def buy_condition(self, ind):
+        if not getattr(ind, '_smc_in_ob', False) or getattr(ind, '_smc_adx', 0) < 20:
+            return False
+        ob = getattr(ind, '_smc_ob', None)
+        return ob is not None and ob['type'] == 'buy_ob'
+
+    def sell_condition(self, ind):
+        if not getattr(ind, '_smc_in_ob', False) or getattr(ind, '_smc_adx', 0) < 20:
+            return False
+        ob = getattr(ind, '_smc_ob', None)
+        return ob is not None and ob['type'] == 'sell_ob'
+
+    def get_dynamic_sl_tp(self, ind):
+        atr = getattr(ind, 'atr_m5_val', 10) or 10
+        sweep = getattr(ind, '_smc_sweep', None)
+        close = getattr(ind, '_smc_close', 0)
+        ob = getattr(ind, '_smc_ob', None)
+        # Usa la distanza dal bordo OB più lontano come SL base
+        if ob:
+            if ob['type'] == 'buy_ob':
+                sl_dist = close - ob['bottom']
+            else:
+                sl_dist = ob['top'] - close
+        elif sweep:
+            sl_dist = abs(close - sweep['sweep_extreme'])
+        else:
+            sl_dist = atr * 1.5
+        sl_dist = max(sl_dist, atr * 1.0)
+        sl_points = max(int(sl_dist / 0.01), 200)
+        tp_points = int(sl_points * 2)
+        return sl_points, tp_points
+
+    def get_log_details(self, ind):
+        parts = []
+        s = getattr(ind, '_smc_sweep', None)
+        if s:
+            d = 'LOW' if s['type'] == 'sweep_low' else 'HIGH'
+            parts.append(f"sweep {d} @{s['sweep_price']:.2f} ext={s['sweep_extreme']:.2f}")
+        ob = getattr(ind, '_smc_ob', None)
+        if ob:
+            parts.append(f"OB [{ob['bottom']:.2f}-{ob['top']:.2f}]")
+        parts.append(f"ADX={getattr(ind, '_smc_adx', 0):.1f} ATR={getattr(ind, 'atr_m5_val', 0):.2f} inOB={getattr(ind, '_smc_in_ob', False)}")
+        return " | ".join(parts)
+
+    @staticmethod
+    def _calc_atr(high, low, close, period=14):
+        n = len(close)
+        if n < period + 1:
+            return 0.0
+        trs = [max(high[i] - low[i], abs(high[i] - close[i-1]), abs(low[i] - close[i-1])) for i in range(1, n)]
+        atr = sum(trs[:period]) / period
+        for tr in trs[period:]:
+            atr = (atr * (period - 1) + tr) / period
+        return atr
+
+    @staticmethod
+    def _calc_adx(high, low, close, period=14):
+        n = len(close)
+        if n < period * 2:
+            return 0.0
+        plus_dm = [0.0] * n
+        minus_dm = [0.0] * n
+        tr = [0.0] * n
+        for i in range(1, n):
+            up = high[i] - high[i-1]
+            down = low[i-1] - low[i]
+            plus_dm[i] = up if (up > down and up > 0) else 0.0
+            minus_dm[i] = down if (down > up and down > 0) else 0.0
+            tr[i] = max(high[i] - low[i], abs(high[i] - close[i-1]), abs(low[i] - close[i-1]))
+        atr_s = sum(tr[1:period+1])
+        pdm_s = sum(plus_dm[1:period+1])
+        mdm_s = sum(minus_dm[1:period+1])
+        dx_values = []
+        for i in range(period + 1, n):
+            atr_s = atr_s - atr_s / period + tr[i]
+            pdm_s = pdm_s - pdm_s / period + plus_dm[i]
+            mdm_s = mdm_s - mdm_s / period + minus_dm[i]
+            if atr_s == 0:
+                dx_values.append(0.0)
+                continue
+            pdi = 100 * pdm_s / atr_s
+            mdi = 100 * mdm_s / atr_s
+            dx_values.append(100 * abs(pdi - mdi) / (pdi + mdi) if (pdi + mdi) > 0 else 0.0)
+        if len(dx_values) < period:
+            return 0.0
+        adx = sum(dx_values[:period]) / period
+        for dx in dx_values[period:]:
+            adx = (adx * (period - 1) + dx) / period
+        return adx
+
+
 STRATEGIES = {
     "BASE_NOHOLD": NoReverseStrategy(),
     "EURUSD_NOHOLD": EurUsdStrategy(),
@@ -4283,6 +4465,7 @@ STRATEGIES = {
     "SUPER_DM": SuperXauDecisionStrategy(),
     "SUPER_PRO": SuperXauProStrategy(),
     "SUPER_LIVE": SuperXauLiveStrategy(),
+    "SMC_OB": SMCOrderBlockStrategy(),
     "ICHIMOKU": IchimokuXauStrategy(),
     "MSFT": MsftStrategy(),
     "MSFT_PRO": MsftProStrategy(),

@@ -75,6 +75,7 @@ export class SignalResearchComponent implements OnInit {
     'AUTO_REVERSAL': 'M5+M15',
     'MULTI_AI': 'M1+M5+M15',
     'MULTI_AI_SUPER': 'M1+M5+M15',
+    'SMC_OB': 'M15',
   };
 
   strategyDefaults: { [key: string]: { sl_min: number; sl_max: number; sl_step: number; tp_min: number; tp_max: number; tp_step: number } } = {
@@ -101,6 +102,7 @@ export class SignalResearchComponent implements OnInit {
     'AUTO_REVERSAL': { sl_min: 100, sl_max: 1500, sl_step: 50, tp_min: 200, tp_max: 3000, tp_step: 100 },
     'MULTI_AI': { sl_min: 100, sl_max: 1500, sl_step: 50, tp_min: 200, tp_max: 3000, tp_step: 100 },
     'MULTI_AI_SUPER': { sl_min: 100, sl_max: 1500, sl_step: 50, tp_min: 200, tp_max: 3000, tp_step: 100 },
+    'SMC_OB': { sl_min: 200, sl_max: 2000, sl_step: 50, tp_min: 400, tp_max: 4000, tp_step: 100 },
   };
 
   strategyDescriptions: { [key: string]: string } = {
@@ -127,6 +129,7 @@ export class SignalResearchComponent implements OnInit {
     'AUTO_REVERSAL': 'Contrarian: quando TREND e MEAN REVERSION discrepano (trend SELL + MR oversold → BUY, trend BUY + MR overbought → SELL). Fade il trend esaurito. SL stretto 1.5×ATR, time exit 30min.',
     'MULTI_AI': 'Ragionamento intelligente su N simboli (basket): un LLM valuta ATR/regime/sessione di ogni simbolo e decide BUY/SELL/HOLD con confidenza e SL/TP, gestendo fino a max_positions (default 3) posizioni in parallelo. Uscita solo su flip (segnale opposto) o SL/TP broker. Senza LLM usa fallback deterministico (scoring tipo SUPER_DM).',
     'MULTI_AI_SUPER': 'MULTI_AI con snapshot ricco: EMA 9/21/50 alignment, RSI M5+M15, MACD, Bollinger position, ADX, ultimi 8 prezzi M5. Il LLM decide con confluence (min 3 indicatori allineati). Stesso basket, stessa gestione posizioni.',
+    'SMC_OB': 'Smart Money Concepts su M15: liquidity sweep (wick oltre swing + close di rejection) → Order Block (ultima candela contraria pre-impulso) → entry al ritorno nel OB. SL oltre sweep extreme, TP 2R. Filtro ADX>20. Solo forex+gold.',
   };
 
   allStrategies = Object.keys(this.strategyTimeframes);

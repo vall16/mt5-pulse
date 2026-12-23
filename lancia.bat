@@ -33,7 +33,7 @@ start "MT5Pulse - Backend" cmd /k "cd /d "%ROOT%\backend" && venv\Scripts\python
 echo [3/4] Avvio Frontend (porta 4200)...
 start "MT5Pulse - Frontend" cmd /k "cd /d "%ROOT%\frontend" && npm start"
 
-echo [4/4] Avvio mt5_api - agente MT5 (porte 8000-8003)...
+echo [4/4] Avvio mt5_api - solo trader reale locale (porta 8000)...
 start "MT5Pulse - mt5_api" cmd /k "cd /d "%ROOT%\backend\mt5_api" && ..\venv\Scripts\python.exe run_multi_instances.py"
 
 echo.
@@ -41,7 +41,7 @@ echo ============================================================
 echo  Lancio avviato.
 echo  Console web:  http://localhost:4200/
 echo  Backend:      http://127.0.0.1:8080/
-echo  mt5_api:      http://127.0.0.1:8000-8003
+echo  mt5_api:      http://127.0.0.1:8000 (solo trader reale locale)
 echo  (MT5 va inizializzato/loggato: vedi AVVIO.md, step 4)
 echo  Chiudi le 4 finestre per fermare tutto.
 echo ============================================================
