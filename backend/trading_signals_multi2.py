@@ -3962,6 +3962,7 @@ Le chiavi di decisions devono essere esattamente i simboli del basket."""
         cfg = self._cfg(trader)
         symbols = cfg["symbols"]
         slave_url = f"http://{trader_data['slave_ip']}:{trader_data['slave_port']}"
+        log(trader_id, f"📋 {self.name}: basket={symbols} max_pos={cfg['max_positions']} conf>={cfg['min_confidence']}")
 
         # blocchi globali (notte / sessioni)
         if is_night_time() and getattr(trader, "block_night_trading", False):
